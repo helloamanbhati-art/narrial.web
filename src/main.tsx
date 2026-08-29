@@ -2,11 +2,18 @@ import { ClerkProvider } from '@clerk/react'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { App } from './App'
+import { getClerkPublishableKey } from './auth-config'
 import './styles.css'
+
+const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)
+const clerkPublishableKey = getClerkPublishableKey(
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
+  import.meta.env.PROD && !isLocalHost,
+)
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <ClerkProvider afterSignOutUrl="/">
+    <ClerkProvider publishableKey={clerkPublishableKey} afterSignOutUrl="/">
       <App />
     </ClerkProvider>
   </React.StrictMode>,
