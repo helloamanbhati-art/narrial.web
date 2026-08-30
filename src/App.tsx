@@ -7,6 +7,7 @@ import reelAd from './assets/instagram-reel-ad.png'
 import generatedInstagram from './assets/generated-instagram-reel.png'
 import generatedShort from './assets/generated-youtube-short.png'
 import generatedFacebook from './assets/generated-facebook-reel.png'
+import { LegalPage } from './LegalPage'
 import { isOutboundWorkflowStage, nextWorkflowStage, stageDuration, workflowAnnouncement, workflowStatus, type WorkflowStage } from './workflow'
 
 const team = {
@@ -310,7 +311,7 @@ function Footer() {
       <p className="footer-statement">Narrial learns what makes your content work,<br/>then helps you create and publish<br/>the next winning post.</p>
       <div className="footer-column"><strong>Product</strong><a href="#product">Connect accounts</a><a href="#features">Integrations</a><a href="#resources">AI workflow</a></div>
       <div className="footer-column"><strong>Use cases</strong><a href="#resources">Analyze Reels</a><a href="#resources">Create variations</a><a href="#resources">Publish everywhere</a></div>
-      <div className="footer-column"><strong>Company</strong><a href="mailto:hello@narrial.com">Contact</a></div>
+      <div className="footer-column"><strong>Company</strong><a href="mailto:hello@narrial.com">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
       <div className="footer-column"><strong>Get started</strong><a href={requestDemoHref}>Request a demo</a></div>
       <div className="footer-social"><strong>Follow us</strong><div><a href="https://instagram.com" aria-label="Narrial on Instagram"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></a><a href="https://x.com" aria-label="Narrial on X"><X/></a><a href="https://tiktok.com" aria-label="Narrial on TikTok"><Music2/></a></div></div>
     </div>
@@ -319,6 +320,10 @@ function Footer() {
 }
 
 export function App() {
+  const legalPage = window.location.pathname.replace(/\/$/, '')
+  if (legalPage === '/privacy') return <LegalPage type="privacy" />
+  if (legalPage === '/terms') return <LegalPage type="terms" />
+
   return <MotionConfig reducedMotion="user"><>
     <Header />
     <main>
