@@ -1,6 +1,6 @@
 import { Check, ImageIcon, Menu, Music2, RotateCcw, Send, Settings, UsersRound, WandSparkles, X } from 'lucide-react'
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion'
-import { Show, SignUpButton, UserButton } from '@clerk/react'
+import { Show, SignInButton, SignUpButton, UserButton } from '@clerk/react'
 import { useEffect, useState } from 'react'
 import reelTile from './assets/reel-tile.png'
 import reelAd from './assets/instagram-reel-ad.png'
@@ -47,11 +47,12 @@ function Brand() {
   return <a className="brand" href="#top" aria-label="Narrial home"><span className="brand-logo"><img src="/narrial-logo.png" alt="" /></span>Narrial</a>
 }
 
-function Header() {
+export function Header() {
   return <motion.header className="site-header" initial={{ opacity: 0, y: -18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .55 }}>
     <Brand />
     <div className="header-actions">
       <Show when="signed-out">
+        <SignInButton mode="modal"><button className="sign-in" type="button">Log in</button></SignInButton>
         <SignUpButton mode="modal"><button className="sign-in" type="button">Sign up</button></SignUpButton>
       </Show>
       <Show when="signed-in"><UserButton /></Show>
@@ -61,6 +62,7 @@ function Header() {
       <summary className="menu-button" aria-label="Open navigation"><Menu /></summary>
       <nav className="mobile-menu-panel" aria-label="Mobile navigation">
         <Show when="signed-out">
+          <SignInButton mode="modal"><button className="mobile-auth-action" type="button">Log in</button></SignInButton>
           <SignUpButton mode="modal"><button className="mobile-auth-action" type="button">Sign up</button></SignUpButton>
         </Show>
         <Show when="signed-in"><div className="mobile-user"><span>Your account</span><UserButton /></div></Show>
