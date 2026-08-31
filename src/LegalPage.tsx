@@ -145,8 +145,8 @@ export function LegalPage({ type }: LegalPageProps) {
       </div>
       <div className="legal-layout">
         <nav className="legal-switcher" aria-label="Legal documents">
-          <a className={isPrivacy ? 'is-active' : ''} href="/privacy">Privacy Policy</a>
-          <a className={!isPrivacy ? 'is-active' : ''} href="/terms">Terms of Service</a>
+          <a className={isPrivacy ? 'is-active' : ''} href="/?legal=privacy">Privacy Policy</a>
+          <a className={!isPrivacy ? 'is-active' : ''} href="/?legal=terms">Terms of Service</a>
         </nav>
         <article className="legal-document">
           <p className="legal-intro">{isPrivacy
@@ -161,7 +161,7 @@ export function LegalPage({ type }: LegalPageProps) {
     </main>
     <footer className="legal-footer">
       <span>© 2026 Narrial</span>
-      <div><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
+      <div><a href="/?legal=privacy">Privacy</a><a href="/?legal=terms">Terms</a></div>
     </footer>
   </div>
 }
