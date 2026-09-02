@@ -1,18 +1,24 @@
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const auth = vi.hoisted(() => ({ state: 'signed-out' }))
 
 vi.mock('@clerk/react', () => ({
   Show: ({ children, when }: { children: ReactNode; when: string }) =>
-    when === 'signed-out' ? children : null,
+    when === auth.state ? children : null,
   SignInButton: ({ children }: { children: ReactNode }) => children,
   SignUpButton: ({ children }: { children: ReactNode }) => children,
-  UserButton: () => null,
+  UserButton: () => <span data-user-button="true" />,
 }))
 
 import { Header } from './App'
 
 describe('authentication controls', () => {
+  beforeEach(() => {
+    auth.state = 'signed-out'
+  })
+
   it('offers signed-out users both login and signup actions', () => {
     const markup = renderToStaticMarkup(<Header />)
 
@@ -26,5 +32,15 @@ describe('authentication controls', () => {
     expect(markup).toMatch(
       /class="mobile-header-auth"[\s\S]*>Sign up<\/button>[\s\S]*<details class="mobile-menu"/,
     )
+  })
+
+  it('places the signed-in profile directly beside the mobile menu', () => {
+    auth.state = 'signed-in'
+    const markup = renderToStaticMarkup(<Header />)
+
+    expect(markup).toMatch(
+      /class="mobile-header-profile"[\s\S]*data-user-button="true"[\s\S]*<details class="mobile-menu"/,
+    )
+    expect(markup).not.toContain('Your account')
   })
 })
