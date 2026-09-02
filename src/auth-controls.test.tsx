@@ -19,4 +19,12 @@ describe('authentication controls', () => {
     expect(markup.match(/>Log in<\/button>/g)).toHaveLength(2)
     expect(markup.match(/>Sign up<\/button>/g)).toHaveLength(2)
   })
+
+  it('places a signed-out signup action directly beside the mobile menu', () => {
+    const markup = renderToStaticMarkup(<Header />)
+
+    expect(markup).toMatch(
+      /class="mobile-header-auth"[\s\S]*>Sign up<\/button>[\s\S]*<details class="mobile-menu"/,
+    )
+  })
 })

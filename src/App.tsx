@@ -58,12 +58,16 @@ export function Header() {
       <Show when="signed-in"><UserButton /></Show>
       <a className="demo demo--dark request-demo" href={requestDemoHref}>Request a Demo</a>
     </div>
+    <Show when="signed-out">
+      <div className="mobile-header-auth">
+        <SignUpButton mode="modal"><button className="mobile-header-signup" type="button">Sign up</button></SignUpButton>
+      </div>
+    </Show>
     <details className="mobile-menu">
       <summary className="menu-button" aria-label="Open navigation"><Menu /></summary>
       <nav className="mobile-menu-panel" aria-label="Mobile navigation">
         <Show when="signed-out">
           <SignInButton mode="modal"><button className="mobile-auth-action" type="button">Log in</button></SignInButton>
-          <SignUpButton mode="modal"><button className="mobile-auth-action" type="button">Sign up</button></SignUpButton>
         </Show>
         <Show when="signed-in"><div className="mobile-user"><span>Your account</span><UserButton /></div></Show>
         <a className="mobile-request-demo" href={requestDemoHref}>Request a Demo</a>
