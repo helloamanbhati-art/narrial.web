@@ -1,4 +1,4 @@
-import { Check, ImageIcon, Menu, Music2, RotateCcw, Send, Settings, UsersRound, WandSparkles, X } from 'lucide-react'
+import { ArrowRight, Check, ImageIcon, Menu, Music2, Play, RotateCcw, Send, Settings, UsersRound, WandSparkles, X } from 'lucide-react'
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion'
 import { Show, SignInButton, SignUpButton, UserButton } from '@clerk/react'
 import { useEffect, useState } from 'react'
@@ -215,6 +215,48 @@ function HeroArt() {
   </motion.div>
 }
 
+export function ShowcaseHero() {
+  const reduced = useReducedMotion()
+  const reveal = reduced ? {} : {
+    initial: { opacity: 0, y: 28, filter: 'blur(10px)' },
+    animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
+  }
+
+  return <section id="top" className="hero-showcase" aria-labelledby="hero-title">
+    <div className="showcase-meta" aria-hidden="true">
+      <span>AI content studio</span><span>Narrial / 2026</span>
+    </div>
+    <div className="showcase-panel">
+      <i className="showcase-orbit showcase-orbit--one" aria-hidden="true" />
+      <i className="showcase-orbit showcase-orbit--two" aria-hidden="true" />
+      <motion.div className="showcase-copy" {...reveal} transition={{ duration: .72, delay: .15, ease: [.22, 1, .36, 1] }}>
+        <p className="showcase-kicker"><WandSparkles /> Your AI creative team</p>
+        <h1 id="hero-title">Turn one winning video into your next <em>big idea.</em></h1>
+        <p className="showcase-description">Narrial learns the hook, pacing, and story behind content that performs—then creates original videos ready for every channel.</p>
+        <div className="showcase-actions">
+          <a className="showcase-primary" href={requestDemoHref}>Start creating <ArrowRight /></a>
+          <a className="showcase-secondary" href="#product"><span><Play /></span> See how it works</a>
+        </div>
+      </motion.div>
+
+      <motion.div className="hero-phone" initial={reduced ? false : { opacity: 0, y: 90, rotate: 4 }} animate={{ opacity: 1, y: 0, rotate: -2 }} transition={{ duration: .85, delay: .45, ease: [.22, 1, .36, 1] }} aria-label="Narrial generating a new short-form video">
+        <div className="hero-phone-bar"><i /><span>9:41</span><b /></div>
+        <div className="hero-phone-screen">
+          <span className="phone-pill"><WandSparkles /> Creating</span>
+          <img src={generatedInstagram} alt="Generated Instagram Reel preview" />
+          <div className="phone-caption"><small>NEW VARIATION</small><strong>Hook rebuilt. Story ready.</strong></div>
+        </div>
+      </motion.div>
+
+      <motion.img className="showcase-mascot" src="/narrial-mascot.png" alt="Narrial's friendly orange snake mascot" initial={reduced ? false : { opacity: 0, x: 100, y: 40, scale: .82 }} animate={{ opacity: 1, x: 0, y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 85, damping: 15, delay: .55 }} />
+      <motion.div className="showcase-float-card" initial={reduced ? false : { opacity: 0, x: -35, rotate: -10 }} animate={{ opacity: 1, x: 0, rotate: -5 }} transition={{ duration: .7, delay: .8 }} aria-hidden="true">
+        <span><img src="/instagram-logo.png" alt="" /></span><div><b>3 fresh Reels</b><small>ready to publish</small></div><Check />
+      </motion.div>
+      <span className="showcase-shape showcase-shape--left" aria-hidden="true" /><span className="showcase-shape showcase-shape--right" aria-hidden="true" />
+    </div>
+  </section>
+}
+
 function CoreHrScreen() {
   return <section id="product" className="screen core-screen" aria-labelledby="core-title">
     <div className="core-portraits" aria-label="Social accounts connected to Narrial AI">
@@ -335,16 +377,7 @@ export function App() {
   return <MotionConfig reducedMotion="user"><>
     <Header />
     <main>
-      <section id="top" className="screen page-shell">
-      <div className="hero" aria-labelledby="hero-title">
-        <HeroArt />
-        <motion.div className="hero-copy hero-copy--restored" initial={{opacity:0,y:24}} animate={{opacity:1,y:0}} transition={{duration:.75,delay:.15}}>
-          <h1 id="hero-title">Meet Narrial AI</h1>
-          <h4>Narrial AI learns what makes your content perform,<br className="wide-only" /> then creates and publishes your next winning posts.</h4>
-          <a id="demo" className="demo demo--coral" href={requestDemoHref}>Request a Demo</a>
-        </motion.div>
-      </div>
-      </section>
+      <ShowcaseHero />
       <CoreHrScreen />
       <IntegrationsScreen />
       <AudienceScreen />

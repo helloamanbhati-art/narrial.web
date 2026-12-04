@@ -12,7 +12,7 @@ vi.mock('@clerk/react', () => ({
   UserButton: () => <span data-user-button="true" />,
 }))
 
-import { Header } from './App'
+import { Header, ShowcaseHero } from './App'
 
 describe('authentication controls', () => {
   beforeEach(() => {
@@ -42,5 +42,17 @@ describe('authentication controls', () => {
       /class="mobile-header-profile"[\s\S]*data-user-button="true"[\s\S]*<details class="mobile-menu"/,
     )
     expect(markup).not.toContain('Your account')
+  })
+})
+
+describe('reference-inspired Narrial hero', () => {
+  it('presents the product inside a framed animated showcase', () => {
+    const markup = renderToStaticMarkup(<ShowcaseHero />)
+
+    expect(markup).toContain('class="hero-showcase"')
+    expect(markup).toContain('Your AI creative team')
+    expect(markup).toContain('Turn one winning video into your next')
+    expect(markup).toContain('class="hero-phone"')
+    expect(markup).toContain('narrial-mascot.png')
   })
 })
