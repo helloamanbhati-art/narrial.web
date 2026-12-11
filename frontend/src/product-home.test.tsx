@@ -1,0 +1,37 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { ProductHome } from './ProductHome'
+
+describe('Narrial product home', () => {
+  it('renders an empty dashboard without fabricated activity', () => {
+    const markup = renderToStaticMarkup(<ProductHome />)
+
+    expect(markup).toContain('aria-label="Narrial workspace"')
+    expect(markup).toContain('aria-label="Workspace navigation"')
+    expect(markup).toContain('No activity yet')
+    expect(markup).toContain('New automation')
+    expect(markup).toContain('Get started')
+    expect(markup).toContain('Latest automations')
+    expect(markup).toContain('Performance')
+    expect(markup).toContain('No automations yet')
+    expect(markup).not.toContain('Untitled 04.12.26')
+    expect(markup).toContain('aria-pressed="true">7 days')
+  })
+
+  it('labels icon-only controls and charts for assistive technology', () => {
+    const markup = renderToStaticMarkup(<ProductHome />)
+
+    expect(markup).toContain('aria-label="Open navigation"')
+    expect(markup).toContain('aria-label="Collapse sidebar"')
+    expect(markup).toContain('aria-label="DMs sent trend: no activity"')
+  })
+
+  it('shows the signed-in user control so the account menu and logout are reachable', () => {
+    const markup = renderToStaticMarkup(
+      <ProductHome profile={<button type="button">Signed in as Asha</button>} />,
+    )
+
+    expect(markup).toContain('class="dash-user"')
+    expect(markup).toContain('Signed in as Asha')
+  })
+})

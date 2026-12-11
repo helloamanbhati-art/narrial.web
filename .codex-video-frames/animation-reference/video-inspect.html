@@ -1,7 +1,0 @@
-<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#111}video{width:100vw;height:100vh;object-fit:contain}</style>
-<video id="v" muted preload="auto" src="file:///C:/Users/hello/Downloads/original-f0bde744caba8b9b04b7bc81e600350c.mp4"></video>
-<script>
-  const video = document.querySelector('#v');
-  const time = Number(new URLSearchParams(location.search).get('t') || 0);
-  video.addEventListener('loadedmetadata', () => { document.title = `duration:${video.duration}`; video.currentTime = Math.min(time, video.duration); });
-</script>

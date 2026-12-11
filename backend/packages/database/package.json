@@ -1,0 +1,30 @@
+{
+  "name": "@narrial/database",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --passWithNoTests --config vitest.integration.config.ts",
+    "typecheck": "tsc -p tsconfig.json --pretty false"
+  },
+  "dependencies": {
+    "@narrial/contracts": "1.0.0",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "latest",
+    "@types/node": "latest",
+    "@types/pg": "latest",
+    "typescript": "latest",
+    "vitest": "latest"
+  }
+}

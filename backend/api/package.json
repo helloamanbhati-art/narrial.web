@@ -1,0 +1,28 @@
+{
+  "name": "@narrial/api",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build && node --env-file=../../.env.local dist/index.js",
+    "build": "npm run build --workspace @narrial/domain && npm run build --workspace @narrial/database && tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "test:integration": "vitest run --passWithNoTests",
+    "typecheck": "npm run build --workspace @narrial/domain && npm run build --workspace @narrial/database && tsc -p tsconfig.json --pretty false"
+  },
+  "dependencies": {
+    "@clerk/backend": "^3.38.0",
+    "@narrial/contracts": "1.0.0",
+    "@narrial/database": "^1.0.0",
+    "@narrial/domain": "1.0.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "latest",
+    "@types/node": "latest",
+    "@types/pg": "^8.23.1",
+    "typescript": "latest",
+    "vitest": "latest"
+  }
+}

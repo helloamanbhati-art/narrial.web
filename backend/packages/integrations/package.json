@@ -1,0 +1,16 @@
+{
+  "name": "@narrial/integrations",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "scripts": {
+    "build": "npm run build --workspace @narrial/contracts && tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --pretty false"
+  },
+  "dependencies": { "@narrial/contracts": "1.0.0" },
+  "devDependencies": { "typescript": "latest", "vitest": "latest" }
+}

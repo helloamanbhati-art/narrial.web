@@ -1,0 +1,55 @@
+import type { ReactNode } from 'react'
+import { useState } from 'react'
+import { BarChart3, Camera, Check, ChevronDown, Home, PanelLeftClose, Plus, UsersRound, Zap } from 'lucide-react'
+
+const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
+type Range = typeof ranges[number]
+export type WorkspacePage = 'home' | 'automations' | 'stats'
+type AutomationItem = { id: string; name: string; keyword: string; post: string; live: boolean }
+type AutomationFilter = 'all' | 'live' | 'paused'
+
+export function filterAutomations<T extends AutomationItem>(items: T[], filter: AutomationFilter, query: string) {
+  const normalized = query.trim().toLowerCase()
+  return items.filter(item => (filter === 'all' || item.live === (filter === 'live')) && (!normalized || `${item.id} ${item.name} ${item.keyword} ${item.post}`.toLowerCase().includes(normalized)))
+}
+
+export const calculateRate = (numerator: number, denominator: number) => denominator > 0 ? numerator / denominator * 100 : 0
+export const percentagePointChange = (current: number, previous: number) => Number((current - previous).toFixed(2))
+
+function WorkspaceRail() {
+  return <aside className="dash-rail" aria-label="Workspace switcher"><span className="dash-active-rail" /><button className="dash-workspace-logo" type="button" aria-label="Narrial workspace"><img src="/narrial-logo.png" alt="" /><i><Camera /></i></button><button className="dash-rail-add" type="button" aria-label="Add workspace"><Plus /></button><button className="dash-help-orb" type="button" aria-label="Open navigation"><span /></button></aside>
+}
+
+function Sidebar({ collapsed, page, profile, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; onPageChange: (page: WorkspacePage) => void }) {
+  const links = [[Home, 'Home', 'home'], [Zap, 'Automations', 'automations'], [UsersRound, 'Contacts', null], [BarChart3, 'Stats', 'stats']] as const
+  return <aside className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>Narrial workspace</strong><small>No account connected</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => <button className={page === target ? 'is-active' : ''} type="button" aria-current={page === target ? 'page' : undefined} onClick={() => target && onPageChange(target)} key={label}><Icon /><span>{label}</span></button>)}</nav><div className="dash-sidebar-bottom"><section className="dash-queue" aria-label="Automation queue"><header><i />All caught up <b>0</b></header><div><span><Check /></span><p><strong>Queue is empty</strong><small>New DMs will appear here</small></p></div></section><section className="dash-plan" aria-label="Plan usage"><header><strong>Free plan</strong><span>0% used</span></header><p>Contacts <span><b>0</b> / 2,000</span></p></section>{profile && <div className="dash-user" aria-label="Signed-in user account"><span>Signed in as</span>{profile}</div>}</div></aside>
+}
+
+function EmptyPerformance() {
+  const metrics = ['DMs sent', 'Comments replied', 'New contacts', 'Link clicks']
+  return <section className="dash-performance" id="performance"><header className="dash-section-head"><div><h2>Performance</h2><span>No activity yet</span></div></header><div className="dash-performance-card"><div className="dash-metric-row">{metrics.map(label => <article key={label}><small>{label}</small><strong>0</strong><svg className="dash-sparkline" viewBox="0 0 220 38" role="img" aria-label={`${label} trend: no activity`}><path d="M0 31H220" /></svg></article>)}</div></div></section>
+}
+
+function HomeScreen({ range, setRange }: { range: Range; setRange: (range: Range) => void }) {
+  return <><header className="dash-topbar"><div><span>Home</span></div><button className="dash-primary" type="button"><Plus />New automation</button></header><div className="dash-content"><section className="dash-welcome"><div><p>Welcome,</p><h1>No activity yet</h1></div><div className="dash-ranges" aria-label="Analytics date range">{ranges.map(item => <button type="button" aria-pressed={range === item} onClick={() => setRange(item)} key={item}>{item}</button>)}</div></section><button className="dash-onboarding" type="button"><span className="dash-progress">0/5</span><span><strong>Get started</strong><small>Connect an account and create your first automation</small></span></button><section className="dash-insights" aria-label="Dashboard insights"><article><strong>0 min</strong><p>Time saved will appear after your first reply</p></article><article><strong>Not enough data</strong><p>Posting insights will appear after activity</p></article><article><strong>No link clicks yet</strong><p>Tracked link clicks will appear here</p></article></section><section className="dash-latest"><header className="dash-section-head"><div><h2>Latest automations</h2><span>newest first</span></div></header><div className="auto-empty"><strong>No automations yet</strong><p>Create your first automation to start replying to customers.</p></div></section><EmptyPerformance /></div></>
+}
+
+function AutomationsScreen() {
+  return <><header className="dash-topbar auto-topbar"><div><h1>Automations</h1></div><button className="dash-primary" type="button"><Plus />New automation</button></header><div className="auto-content"><section className="auto-toolbar" aria-label="Automation controls"><div className="auto-tabs"><button type="button" aria-pressed="true">All <span>0</span></button><button type="button" aria-pressed="false">Live <span>0</span></button><button type="button" aria-pressed="false">Paused <span>0</span></button></div><div className="auto-tools"><label><span className="sr-only">Search automations</span><input placeholder="Search name, keyword or post" disabled /></label></div></section><section className="auto-starter"><div><header><strong>Conversation starter</strong></header><p>Greet everyone who opens a DM with quick-reply buttons.</p></div><button className="auto-setup" type="button">Set up starter</button></section><section className="auto-table" aria-label="Automations"><div className="auto-table-head"><span>Automation</span><span>Status · last modified</span><span>Hits</span><span>Clicks</span><span>Click rate</span><span>7 days</span></div><div className="auto-empty"><strong>No automations yet</strong><p>Create your first automation to start replying to customers.</p></div></section></div></>
+}
+
+function ZeroChart({ label }: { label: string }) {
+  return <svg className="stats-main-chart" viewBox="0 0 1120 330" role="img" aria-label={label}><line x1="24" x2="1112" y1="302" y2="302" /></svg>
+}
+
+function StatsScreen() {
+  const [range, setRange] = useState<Range>('24 hours')
+  return <><header className="dash-topbar stats-topbar"><div><h1>Stats</h1></div><div className="stats-ranges" aria-label="Analytics time range">{[...ranges].reverse().map(item => <button type="button" aria-pressed={range === item} onClick={() => setRange(item)} key={item}>{item}</button>)}</div></header><div className="stats-content"><section className="stats-overview" aria-label="Analytics overview">{['Messages', 'Clicks', 'New contacts', 'Click rate', 'Follows'].map(label => <article key={label}><header><span>{label}</span></header><strong>{label === 'Click rate' ? '0.0%' : '0'}</strong><p>No activity</p></article>)}</section><section className="stats-chart-card"><header><div><h2>DMs vs clicks</h2><p>Every message sent and every link opened, hour by hour</p></div></header><ZeroChart label="DMs and clicks over the selected period" /></section><section className="stats-secondary"><article><h2>Follows</h2><strong>0</strong><p>No activity</p></article><article><h2>Click rate</h2><strong>0.0%</strong><p>No activity</p></article></section></div></>
+}
+
+export function ProductHome({ profile, initialPage = 'home' }: { profile?: ReactNode; initialPage?: WorkspacePage }) {
+  const [range, setRange] = useState<Range>('7 days')
+  const [collapsed, setCollapsed] = useState(false)
+  const [page, setPage] = useState<WorkspacePage>(initialPage)
+  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}`} aria-label="Narrial workspace"><WorkspaceRail /><Sidebar collapsed={collapsed} page={page} profile={profile} onPageChange={setPage} /><main className="dash-main"><button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>{page === 'home' ? <HomeScreen range={range} setRange={setRange} /> : page === 'automations' ? <AutomationsScreen /> : <StatsScreen />}</main></div>
+}

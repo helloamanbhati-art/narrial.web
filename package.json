@@ -1,26 +1,32 @@
 {
-  "name": "coreshift-landing",
+  "name": "narrial",
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "workspaces": [
+    "frontend",
+    "backend/api",
+    "backend/worker",
+    "backend/packages/*"
+  ],
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@clerk/react": "^6.14.8",
-    "@vitejs/plugin-react": "latest",
-    "framer-motion": "latest",
-    "lucide-react": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "typescript": "latest",
-    "vite": "latest"
+    "dev": "npm run dev --workspace @narrial/web",
+    "dev:web": "npm run dev --workspace @narrial/web",
+    "dev:api": "npm run dev --workspace @narrial/api",
+    "dev:worker": "npm run dev --workspace @narrial/worker",
+    "build:frontend": "npm run build --workspace @narrial/web",
+    "build:backend": "npm run build --workspace @narrial/api",
+    "build:worker": "npm run build --workspace @narrial/worker",
+    "start:backend": "npm run start --workspace @narrial/api",
+    "start:worker": "npm run start --workspace @narrial/worker",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:integration": "npm run test:integration --workspaces --if-present",
+    "db:generate": "drizzle-kit generate --config backend/db/drizzle.config.ts",
+    "db:migrate": "drizzle-kit migrate --config backend/db/drizzle.config.ts"
   },
   "devDependencies": {
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "vitest": "latest"
+    "drizzle-kit": "0.31.11"
   }
 }
