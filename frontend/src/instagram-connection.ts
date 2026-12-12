@@ -1,0 +1,45 @@
+import { getApiBaseUrl } from './api-config'
+
+export type Workspace = { id: string; name: string; role: 'OWNER' | 'OPERATOR' | 'VIEWER' }
+export type InstagramConnection = {
+  state: string
+  externalAccountId: string
+  username: string | null
+  grantedScopes: readonly string[]
+  expiresAt: string | null
+  requiresReauthorization: boolean
+}
+
+type TokenProvider = () => Promise<string | null>
+
+async function authenticatedRequest<T>(path: string, getToken: TokenProvider, init?: RequestInit): Promise<T> {
+  const token = await getToken()
+  if (!token) throw new Error('Your session has expired. Please sign in again.')
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+    ...init,
+    headers: { ...init?.headers, Authorization: `Bearer ${token}` },
+  })
+  const body = await response.json() as { data?: T; error?: { message?: string } }
+  if (!response.ok) throw new Error(body.error?.message ?? 'Narrial could not complete this request.')
+  return body.data as T
+}
+
+export const getCurrentWorkspace = (getToken: TokenProvider) =>
+  authenticatedRequest<Workspace | null>('/api/workspaces/current', getToken)
+
+export const bootstrapWorkspace = (getToken: TokenProvider) =>
+  authenticatedRequest<Workspace>('/api/workspaces/bootstrap', getToken, { method: 'POST' })
+
+export const getInstagramConnection = (workspaceId: string, getToken: TokenProvider) =>
+  authenticatedRequest<InstagramConnection | null>(`/api/workspaces/${workspaceId}/integrations/instagram`, getToken)
+
+export async function startInstagramConnection(workspaceId: string, getToken: TokenProvider) {
+  const result = await authenticatedRequest<{ authorizationUrl: string }>(
+    `/api/workspaces/${workspaceId}/integrations/instagram/authorize`, getToken, { method: 'POST' },
+  )
+  const url = new URL(result.authorizationUrl)
+  if (url.protocol !== 'https:' || url.hostname !== 'www.instagram.com') {
+    throw new Error('Narrial received an invalid Instagram authorization address.')
+  }
+  return url.toString()
+}

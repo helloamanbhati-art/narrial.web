@@ -1,6 +1,6 @@
 import { Archive, ArrowLeft, ArrowRight, BriefcaseBusiness, Camera, ChartNoAxesCombined, Check, ChevronDown, CirclePlus, EllipsisVertical, Heart, House, ImageIcon, Menu, MessageCircle, Mic, Phone, Plus, RotateCcw, Search, Send, Settings, Smile, SquarePen, Store, Tag, UsersRound, Video, WandSparkles, X } from 'lucide-react'
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion'
-import { Show, SignInButton, SignUpButton, UserButton } from '@clerk/react'
+import { Show, SignInButton, SignUpButton, UserButton, useAuth } from '@clerk/react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import reelTile from './assets/reel-tile.png'
@@ -13,6 +13,11 @@ import { commerceAnnouncement, commerceStageDuration, nextCommerceStage, type Co
 import { getReplyTypingDelay, getVisibleReply, MESSAGE_START_DELAY_MS, REPLY_SETTLE_DELAY_MS, REPLY_START_DELAY_MS } from './reply-animation'
 import { broadcastAnnouncement, broadcastStageDuration, nextBroadcastStage, type BroadcastStage } from './broadcast-workflow'
 import { ProductHome } from './ProductHome'
+
+function SignedInProductHome() {
+  const { getToken } = useAuth()
+  return <ProductHome profile={<UserButton showName />} getToken={getToken} />
+}
 
 const team = {
   left: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=240&q=85',
@@ -843,7 +848,7 @@ export function App() {
   if (legalPage) return <LegalPage type={legalPage} />
 
   return <MotionConfig reducedMotion="user">
-    <Show when="signed-in"><ProductHome profile={<UserButton showName />} /></Show>
+    <Show when="signed-in"><SignedInProductHome /></Show>
     <Show when="signed-out"><>
       <Header />
       <main>

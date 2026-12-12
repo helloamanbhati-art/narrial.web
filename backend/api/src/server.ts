@@ -5,12 +5,14 @@ import type { IdentityResolver } from './auth/clerk-identity.js'
 import type { InstagramAuthorizationService } from './meta/instagram-authorization.js'
 import type { InstagramCallbackService } from './meta/instagram-callback.js'
 import type { InstagramStatusService } from './meta/instagram-status.js'
+import type { CurrentWorkspaceService } from './auth/current-workspace.js'
 
 type ApiDependencies = Readonly<{
   identityResolver: IdentityResolver
   instagramAuthorization: InstagramAuthorizationService
   instagramCallback?: InstagramCallbackService
   instagramStatus?: InstagramStatusService
+  currentWorkspace?: CurrentWorkspaceService
   corsAllowedOrigins?: readonly string[]
 }>
 
@@ -42,6 +44,34 @@ export function createApiServer(dependencies?: ApiDependencies) {
     if (request.method === 'GET' && request.url === '/health') {
       response.writeHead(200)
       response.end(JSON.stringify(getApiHealth()))
+      return
+    }
+
+    if (request.method === 'GET' && request.url === '/api/workspaces/current') {
+      if (!dependencies?.currentWorkspace) return sendError(response, 503, 'SERVICE_NOT_CONFIGURED', 'Workspace discovery is unavailable', requestId)
+      try {
+        const identity = await dependencies.identityResolver.resolve(request)
+        const result = await dependencies.currentWorkspace.get(identity)
+        response.writeHead(200)
+        response.end(JSON.stringify({ data: result }))
+      } catch (error) {
+        const status = getSafeStatus(error)
+        sendError(response, status, getSafeCode(error), status === 500 ? 'Unable to find workspace' : getSafeMessage(error), requestId)
+      }
+      return
+    }
+
+    if (request.method === 'POST' && request.url === '/api/workspaces/bootstrap') {
+      if (!dependencies?.currentWorkspace) return sendError(response, 503, 'SERVICE_NOT_CONFIGURED', 'Workspace creation is unavailable', requestId)
+      try {
+        const identity = await dependencies.identityResolver.resolve(request)
+        const result = await dependencies.currentWorkspace.bootstrap(identity)
+        response.writeHead(201)
+        response.end(JSON.stringify({ data: result }))
+      } catch (error) {
+        const status = getSafeStatus(error)
+        sendError(response, status, getSafeCode(error), status === 500 ? 'Unable to create workspace' : getSafeMessage(error), requestId)
+      }
       return
     }
 

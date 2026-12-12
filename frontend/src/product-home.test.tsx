@@ -10,7 +10,7 @@ describe('Narrial product home', () => {
     expect(markup).toContain('aria-label="Workspace navigation"')
     expect(markup).toContain('No activity yet')
     expect(markup).toContain('New automation')
-    expect(markup).toContain('Get started')
+    expect(markup).toContain('Connect Instagram')
     expect(markup).toContain('Latest automations')
     expect(markup).toContain('Performance')
     expect(markup).toContain('No automations yet')

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BarChart3, Camera, Check, ChevronDown, Home, PanelLeftClose, Plus, UsersRound, Zap } from 'lucide-react'
+import { bootstrapWorkspace, getCurrentWorkspace, getInstagramConnection, startInstagramConnection, type InstagramConnection, type Workspace } from './instagram-connection'
 
 const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
 type Range = typeof ranges[number]
@@ -20,9 +21,9 @@ function WorkspaceRail() {
   return <aside className="dash-rail" aria-label="Workspace switcher"><span className="dash-active-rail" /><button className="dash-workspace-logo" type="button" aria-label="Narrial workspace"><img src="/narrial-logo.png" alt="" /><i><Camera /></i></button><button className="dash-rail-add" type="button" aria-label="Add workspace"><Plus /></button><button className="dash-help-orb" type="button" aria-label="Open navigation"><span /></button></aside>
 }
 
-function Sidebar({ collapsed, page, profile, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; onPageChange: (page: WorkspacePage) => void }) {
+function Sidebar({ collapsed, page, profile, connection, workspace, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; connection: InstagramConnection | null; workspace: Workspace | null; onPageChange: (page: WorkspacePage) => void }) {
   const links = [[Home, 'Home', 'home'], [Zap, 'Automations', 'automations'], [UsersRound, 'Contacts', null], [BarChart3, 'Stats', 'stats']] as const
-  return <aside className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>Narrial workspace</strong><small>No account connected</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => <button className={page === target ? 'is-active' : ''} type="button" aria-current={page === target ? 'page' : undefined} onClick={() => target && onPageChange(target)} key={label}><Icon /><span>{label}</span></button>)}</nav><div className="dash-sidebar-bottom"><section className="dash-queue" aria-label="Automation queue"><header><i />All caught up <b>0</b></header><div><span><Check /></span><p><strong>Queue is empty</strong><small>New DMs will appear here</small></p></div></section><section className="dash-plan" aria-label="Plan usage"><header><strong>Free plan</strong><span>0% used</span></header><p>Contacts <span><b>0</b> / 2,000</span></p></section>{profile && <div className="dash-user" aria-label="Signed-in user account"><span>Signed in as</span>{profile}</div>}</div></aside>
+  return <aside className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'Narrial workspace'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => <button className={page === target ? 'is-active' : ''} type="button" aria-current={page === target ? 'page' : undefined} onClick={() => target && onPageChange(target)} key={label}><Icon /><span>{label}</span></button>)}</nav><div className="dash-sidebar-bottom"><section className="dash-queue" aria-label="Automation queue"><header><i />All caught up <b>0</b></header><div><span><Check /></span><p><strong>Queue is empty</strong><small>New DMs will appear here</small></p></div></section><section className="dash-plan" aria-label="Plan usage"><header><strong>Free plan</strong><span>0% used</span></header><p>Contacts <span><b>0</b> / 2,000</span></p></section>{profile && <div className="dash-user" aria-label="Signed-in user account"><span>Signed in as</span>{profile}</div>}</div></aside>
 }
 
 function EmptyPerformance() {
@@ -30,8 +31,9 @@ function EmptyPerformance() {
   return <section className="dash-performance" id="performance"><header className="dash-section-head"><div><h2>Performance</h2><span>No activity yet</span></div></header><div className="dash-performance-card"><div className="dash-metric-row">{metrics.map(label => <article key={label}><small>{label}</small><strong>0</strong><svg className="dash-sparkline" viewBox="0 0 220 38" role="img" aria-label={`${label} trend: no activity`}><path d="M0 31H220" /></svg></article>)}</div></div></section>
 }
 
-function HomeScreen({ range, setRange }: { range: Range; setRange: (range: Range) => void }) {
-  return <><header className="dash-topbar"><div><span>Home</span></div><button className="dash-primary" type="button"><Plus />New automation</button></header><div className="dash-content"><section className="dash-welcome"><div><p>Welcome,</p><h1>No activity yet</h1></div><div className="dash-ranges" aria-label="Analytics date range">{ranges.map(item => <button type="button" aria-pressed={range === item} onClick={() => setRange(item)} key={item}>{item}</button>)}</div></section><button className="dash-onboarding" type="button"><span className="dash-progress">0/5</span><span><strong>Get started</strong><small>Connect an account and create your first automation</small></span></button><section className="dash-insights" aria-label="Dashboard insights"><article><strong>0 min</strong><p>Time saved will appear after your first reply</p></article><article><strong>Not enough data</strong><p>Posting insights will appear after activity</p></article><article><strong>No link clicks yet</strong><p>Tracked link clicks will appear here</p></article></section><section className="dash-latest"><header className="dash-section-head"><div><h2>Latest automations</h2><span>newest first</span></div></header><div className="auto-empty"><strong>No automations yet</strong><p>Create your first automation to start replying to customers.</p></div></section><EmptyPerformance /></div></>
+function HomeScreen({ range, setRange, workspace, connection, connectionState, error, onConnect }: { range: Range; setRange: (range: Range) => void; workspace: Workspace | null; connection: InstagramConnection | null; connectionState: 'loading' | 'ready' | 'connecting'; error: string | null; onConnect: () => void }) {
+  const connected = connection?.state === 'ACTIVE' && !connection.requiresReauthorization
+  return <><header className="dash-topbar"><div><span>Home</span></div><button className="dash-primary" type="button"><Plus />New automation</button></header><div className="dash-content"><section className="dash-welcome"><div><p>Welcome,</p><h1>No activity yet</h1></div><div className="dash-ranges" aria-label="Analytics date range">{ranges.map(item => <button type="button" aria-pressed={range === item} onClick={() => setRange(item)} key={item}>{item}</button>)}</div></section><section className="dash-onboarding instagram-connect" aria-live="polite"><span className="dash-progress">{connected ? '1/5' : '0/5'}</span><span><strong>{connected ? `Instagram @${connection.username ?? connection.externalAccountId} connected` : 'Connect Instagram'}</strong><small>{connectionState === 'loading' ? 'Checking your account…' : error ?? (connected ? 'Narrial can securely access this professional account.' : workspace ? 'Authorize your professional account to get started.' : 'No workspace is assigned to this account.')}</small></span>{workspace?.role === 'OWNER' && !connected && <button className="dash-primary" type="button" disabled={connectionState !== 'ready'} onClick={onConnect}>{connectionState === 'connecting' ? 'Opening Instagram…' : connection?.requiresReauthorization ? 'Reconnect' : 'Connect Instagram'}</button>}</section><section className="dash-insights" aria-label="Dashboard insights"><article><strong>0 min</strong><p>Time saved will appear after your first reply</p></article><article><strong>Not enough data</strong><p>Posting insights will appear after activity</p></article><article><strong>No link clicks yet</strong><p>Tracked link clicks will appear here</p></article></section><section className="dash-latest"><header className="dash-section-head"><div><h2>Latest automations</h2><span>newest first</span></div></header><div className="auto-empty"><strong>No automations yet</strong><p>Create your first automation to start replying to customers.</p></div></section><EmptyPerformance /></div></>
 }
 
 function AutomationsScreen() {
@@ -47,9 +49,38 @@ function StatsScreen() {
   return <><header className="dash-topbar stats-topbar"><div><h1>Stats</h1></div><div className="stats-ranges" aria-label="Analytics time range">{[...ranges].reverse().map(item => <button type="button" aria-pressed={range === item} onClick={() => setRange(item)} key={item}>{item}</button>)}</div></header><div className="stats-content"><section className="stats-overview" aria-label="Analytics overview">{['Messages', 'Clicks', 'New contacts', 'Click rate', 'Follows'].map(label => <article key={label}><header><span>{label}</span></header><strong>{label === 'Click rate' ? '0.0%' : '0'}</strong><p>No activity</p></article>)}</section><section className="stats-chart-card"><header><div><h2>DMs vs clicks</h2><p>Every message sent and every link opened, hour by hour</p></div></header><ZeroChart label="DMs and clicks over the selected period" /></section><section className="stats-secondary"><article><h2>Follows</h2><strong>0</strong><p>No activity</p></article><article><h2>Click rate</h2><strong>0.0%</strong><p>No activity</p></article></section></div></>
 }
 
-export function ProductHome({ profile, initialPage = 'home' }: { profile?: ReactNode; initialPage?: WorkspacePage }) {
+export function ProductHome({ profile, initialPage = 'home', getToken = async () => null }: { profile?: ReactNode; initialPage?: WorkspacePage; getToken?: () => Promise<string | null> }) {
   const [range, setRange] = useState<Range>('7 days')
   const [collapsed, setCollapsed] = useState(false)
   const [page, setPage] = useState<WorkspacePage>(initialPage)
-  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}`} aria-label="Narrial workspace"><WorkspaceRail /><Sidebar collapsed={collapsed} page={page} profile={profile} onPageChange={setPage} /><main className="dash-main"><button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>{page === 'home' ? <HomeScreen range={range} setRange={setRange} /> : page === 'automations' ? <AutomationsScreen /> : <StatsScreen />}</main></div>
+  const [workspace, setWorkspace] = useState<Workspace | null>(null)
+  const [connection, setConnection] = useState<InstagramConnection | null>(null)
+  const [connectionState, setConnectionState] = useState<'loading' | 'ready' | 'connecting'>('loading')
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void getCurrentWorkspace(getToken).then(async current => {
+      if (!active) return
+      const readyWorkspace = current ?? await bootstrapWorkspace(getToken)
+      if (!active) return
+      setWorkspace(readyWorkspace)
+      setConnection(await getInstagramConnection(readyWorkspace.id, getToken))
+    }).catch(reason => active && setError(reason instanceof Error ? reason.message : 'Unable to load Instagram connection.'))
+      .finally(() => active && setConnectionState('ready'))
+    return () => { active = false }
+  }, [getToken])
+
+  async function connectInstagram() {
+    if (!workspace) return
+    setError(null)
+    setConnectionState('connecting')
+    try { window.location.assign(await startInstagramConnection(workspace.id, getToken)) }
+    catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to open Instagram.')
+      setConnectionState('ready')
+    }
+  }
+
+  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}`} aria-label="Narrial workspace"><WorkspaceRail /><Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} onPageChange={setPage} /><main className="dash-main"><button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>{page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error} onConnect={connectInstagram} /> : page === 'automations' ? <AutomationsScreen /> : <StatsScreen />}</main></div>
 }

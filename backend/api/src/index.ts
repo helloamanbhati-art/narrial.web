@@ -1,7 +1,8 @@
 import { parseDatabaseConfig } from '@narrial/database'
 import { Pool } from 'pg'
 import { createClerkIdentityResolver } from './auth/clerk-identity.js'
-import { createPostgresWorkspaceAccessStore } from './auth/postgres-workspace-access-store.js'
+import { createPostgresCurrentWorkspaceStore, createPostgresWorkspaceAccessStore } from './auth/postgres-workspace-access-store.js'
+import { createCurrentWorkspaceService } from './auth/current-workspace.js'
 import { createWorkspaceAuthorizer } from './auth/workspace-auth.js'
 import { parseMetaConfig } from './meta/config.js'
 import { createInstagramAuthorizationService } from './meta/instagram-authorization.js'
@@ -41,7 +42,8 @@ const instagramCallback = createInstagramCallbackService({
   metaClient: createMetaClient(metaConfig),
 })
 const instagramStatus = createInstagramStatusService(authorizer, connectionStore)
-const server = createApiServer({ identityResolver, instagramAuthorization, instagramCallback, instagramStatus, corsAllowedOrigins })
+const currentWorkspace = createCurrentWorkspaceService(createPostgresCurrentWorkspaceStore(pool))
+const server = createApiServer({ identityResolver, instagramAuthorization, instagramCallback, instagramStatus, currentWorkspace, corsAllowedOrigins })
 
 const host = process.env.HOST ?? '0.0.0.0'
 server.listen(port, host, () => {
