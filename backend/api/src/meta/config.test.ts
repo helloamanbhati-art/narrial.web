@@ -18,9 +18,15 @@ describe('parseMetaConfig', () => {
     expect(config.authorizationEndpoint).toBe('https://www.instagram.com/oauth/authorize')
   })
 
+  it('accepts the exact non-empty app secret issued by Meta without assuming its length', () => {
+    const config = parseMetaConfig({ ...validEnvironment, META_APP_SECRET: 'short' })
+
+    expect(config.appSecret).toBe('short')
+  })
+
   it.each([
     ['META_APP_ID', 'not-numeric'],
-    ['META_APP_SECRET', 'short'],
+    ['META_APP_SECRET', '   '],
     ['META_INSTAGRAM_REDIRECT_URI', 'http://api-dev.narrial.in/callback'],
     ['META_WEBHOOK_VERIFY_TOKEN', 'guessable'],
     ['META_TOKEN_ENCRYPTION_KEY', Buffer.alloc(16).toString('base64')],

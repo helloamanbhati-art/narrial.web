@@ -17,7 +17,7 @@ export function parseMetaConfig(environment: Readonly<Record<string, string | un
   if (!/^\d{5,30}$/.test(appId)) throw new Error('META_APP_ID must be a numeric Meta application ID')
 
   const appSecret = environment.META_APP_SECRET?.trim() ?? ''
-  if (appSecret.length < 16) throw new Error('META_APP_SECRET is missing or invalid')
+  if (!appSecret) throw new Error('META_APP_SECRET is missing')
 
   const redirectUri = parseHttpsUrl(environment.META_INSTAGRAM_REDIRECT_URI, 'META_INSTAGRAM_REDIRECT_URI')
   const webhookVerifyToken = environment.META_WEBHOOK_VERIFY_TOKEN?.trim() ?? ''
