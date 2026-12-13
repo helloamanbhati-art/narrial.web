@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { getApiHealth } from './health.js'
 import type { IdentityResolver } from './auth/clerk-identity.js'
 import type { InstagramAuthorizationService } from './meta/instagram-authorization.js'
@@ -16,8 +16,8 @@ type ApiDependencies = Readonly<{
   corsAllowedOrigins?: readonly string[]
 }>
 
-export function createApiServer(dependencies?: ApiDependencies) {
-  return createServer(async (request, response) => {
+export function createApiRequestHandler(dependencies?: ApiDependencies) {
+  return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const requestId = randomUUID()
     response.setHeader('Content-Type', 'application/json; charset=utf-8')
     response.setHeader('X-Content-Type-Options', 'nosniff')
@@ -124,7 +124,11 @@ export function createApiServer(dependencies?: ApiDependencies) {
     }
 
     sendError(response, 404, 'NOT_FOUND', 'Not found', requestId)
-  })
+  }
+}
+
+export function createApiServer(dependencies?: ApiDependencies) {
+  return createServer(createApiRequestHandler(dependencies))
 }
 
 function sendError(response: import('node:http').ServerResponse, status: number, code: string, message: string, requestId: string) {

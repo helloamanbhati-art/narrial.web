@@ -82,3 +82,41 @@ The current worker foundation reports queue health and exits; enable its long-ru
 6. Point DNS and verify HTTPS.
 7. Test Clerk sign-in and Instagram authorization.
 8. Deploy the worker after its persistent processor is enabled.
+
+## Vercel monorepo setup
+
+Create two Vercel projects from this repository.
+
+### Frontend project
+
+- Root Directory: `frontend`
+- Framework Preset: Vite
+- Build Command: `npm run build`
+- Output Directory: `dist`
+- Environment: `VITE_CLERK_PUBLISHABLE_KEY`, `VITE_API_BASE_URL`
+
+`VITE_API_BASE_URL` must be the HTTPS origin of the backend Vercel project. The
+frontend `vercel.json` preserves the `/onboarding` route used after Instagram's
+OAuth callback.
+
+### API project
+
+- Root Directory: `backend/api`
+- Framework Preset: Other
+- Enable **Include source files outside of the Root Directory in the Build Step**
+- Use the repository `backend/api/vercel.json`
+- Do not configure an Output Directory
+
+The `api/[...path].ts` entry point exposes the Narrial API as a Vercel Function.
+After deployment, `https://<backend-host>/health` must return
+`{"service":"api","status":"ok"}` before configuring the frontend.
+
+Set `META_INSTAGRAM_REDIRECT_URI` to the exact deployed backend callback URL:
+
+```text
+https://<backend-host>/api/integrations/instagram/callback
+```
+
+Register that exact value in the Meta app's valid OAuth redirect URIs. Set
+`NARRIAL_WEB_APP_URL`, `CLERK_AUTHORIZED_PARTIES`, and `CORS_ALLOWED_ORIGINS` to
+the exact deployed frontend origin.

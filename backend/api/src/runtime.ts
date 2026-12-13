@@ -1,0 +1,43 @@
+import { parseDatabaseConfig } from '@narrial/database'
+import { Pool } from 'pg'
+import { createClerkIdentityResolver } from './auth/clerk-identity.js'
+import { createCurrentWorkspaceService } from './auth/current-workspace.js'
+import { createPostgresCurrentWorkspaceStore, createPostgresWorkspaceAccessStore } from './auth/postgres-workspace-access-store.js'
+import { createWorkspaceAuthorizer } from './auth/workspace-auth.js'
+import { parseMetaConfig } from './meta/config.js'
+import { createPostgresInstagramConnectionStore } from './meta/connection-store.js'
+import { createInstagramAuthorizationService } from './meta/instagram-authorization.js'
+import { createInstagramCallbackService } from './meta/instagram-callback.js'
+import { createInstagramStatusService } from './meta/instagram-status.js'
+import { createMetaClient } from './meta/meta-client.js'
+import { createPostgresOauthTransactionStore } from './meta/postgres-oauth-transaction-store.js'
+import { createApiRequestHandler, createApiServer } from './server.js'
+
+export function createApiRuntime(environment: NodeJS.ProcessEnv = process.env) {
+  const databaseConfig = parseDatabaseConfig(environment)
+  const metaConfig = parseMetaConfig(environment)
+  const pool = new Pool({ connectionString: databaseConfig.url })
+  const authorizedParties = (environment.CLERK_AUTHORIZED_PARTIES ?? 'http://localhost:5173')
+    .split(',').map((value) => value.trim()).filter(Boolean)
+  const corsAllowedOrigins = (environment.CORS_ALLOWED_ORIGINS ?? 'http://localhost:5173')
+    .split(',').map((value) => value.trim()).filter(Boolean)
+  const identityResolver = createClerkIdentityResolver({
+    secretKey: environment.CLERK_SECRET_KEY ?? '',
+    publishableKey: environment.VITE_CLERK_PUBLISHABLE_KEY ?? '',
+    authorizedParties,
+  })
+  const authorizer = createWorkspaceAuthorizer(createPostgresWorkspaceAccessStore(pool))
+  const transactionStore = createPostgresOauthTransactionStore(pool)
+  const connectionStore = createPostgresInstagramConnectionStore(pool)
+  const instagramAuthorization = createInstagramAuthorizationService({ config: metaConfig, authorizer, transactionStore })
+  const instagramCallback = createInstagramCallbackService({
+    config: metaConfig, authorizer, transactionStore, connectionStore, metaClient: createMetaClient(metaConfig),
+  })
+  const instagramStatus = createInstagramStatusService(authorizer, connectionStore)
+  const currentWorkspace = createCurrentWorkspaceService(createPostgresCurrentWorkspaceStore(pool))
+  const dependencies = { identityResolver, instagramAuthorization, instagramCallback, instagramStatus, currentWorkspace, corsAllowedOrigins }
+  const server = createApiServer(dependencies)
+  const requestHandler = createApiRequestHandler(dependencies)
+
+  return { pool, requestHandler, server }
+}
