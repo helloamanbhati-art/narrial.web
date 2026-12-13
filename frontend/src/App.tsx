@@ -13,6 +13,7 @@ import { commerceAnnouncement, commerceStageDuration, nextCommerceStage, type Co
 import { getReplyTypingDelay, getVisibleReply, MESSAGE_START_DELAY_MS, REPLY_SETTLE_DELAY_MS, REPLY_START_DELAY_MS } from './reply-animation'
 import { broadcastAnnouncement, broadcastStageDuration, nextBroadcastStage, type BroadcastStage } from './broadcast-workflow'
 import { ProductHome } from './ProductHome'
+import { rememberInstagramConnection } from './connection-intent'
 
 function SignedInProductHome() {
   const { getToken } = useAuth()
@@ -74,7 +75,7 @@ export function LoginChoices({ onClose }: { onClose: () => void }) {
       <p className="login-intro">Choose where you want Narrial to manage customer conversations.</p>
       <div className="login-providers">
         {providers.map((provider, index) => <SignInButton mode="modal" key={provider.name}>
-          <button className={`login-provider${index === 0 ? ' is-primary' : ''}`} type="button">
+          <button className={`login-provider${index === 0 ? ' is-primary' : ''}`} type="button" onClick={() => provider.name === 'Instagram' && rememberInstagramConnection()}>
             <ProviderIcon name={provider.icon} />
             <span>Continue with {provider.name}</span>
             <ArrowRight aria-hidden="true" />

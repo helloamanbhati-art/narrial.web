@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BarChart3, Camera, Check, ChevronDown, Home, PanelLeftClose, Plus, UsersRound, Zap } from 'lucide-react'
 import { bootstrapWorkspace, getCurrentWorkspace, getInstagramConnection, startInstagramConnection, type InstagramConnection, type Workspace } from './instagram-connection'
+import { clearInstagramConnectionIntent, hasInstagramConnectionIntent } from './connection-intent'
 
 const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
 type Range = typeof ranges[number]
@@ -57,6 +58,7 @@ export function ProductHome({ profile, initialPage = 'home', getToken = async ()
   const [connection, setConnection] = useState<InstagramConnection | null>(null)
   const [connectionState, setConnectionState] = useState<'loading' | 'ready' | 'connecting'>('loading')
   const [error, setError] = useState<string | null>(null)
+  const resumedInstagramIntent = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -70,6 +72,14 @@ export function ProductHome({ profile, initialPage = 'home', getToken = async ()
       .finally(() => active && setConnectionState('ready'))
     return () => { active = false }
   }, [getToken])
+
+  useEffect(() => {
+    if (connectionState !== 'ready' || !workspace || (connection && !connection.requiresReauthorization)) return
+    if (resumedInstagramIntent.current || !hasInstagramConnectionIntent()) return
+    resumedInstagramIntent.current = true
+    clearInstagramConnectionIntent()
+    void connectInstagram()
+  }, [connection, connectionState, workspace])
 
   async function connectInstagram() {
     if (!workspace) return
