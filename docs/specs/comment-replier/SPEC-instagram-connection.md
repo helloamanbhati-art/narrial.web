@@ -21,6 +21,7 @@ Official webhook fixtures, invalid signatures, batched/retried/out-of-order even
 
 Eligible comments appear once in the correct workspace; invalid webhook requests have no effects; degraded connections are visible and automation stops safely.
 
-## Open questions
+## Decisions
 
-Facebook Login vs Instagram Login route for the initial Meta app configuration; one vs multiple accounts exposed in MVP UI.
+- Use Instagram API with Unified Login for new Meta apps.
+- Require exactly one Instagram account per MVP connection.

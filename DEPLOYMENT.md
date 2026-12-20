@@ -41,6 +41,7 @@ VITE_CLERK_PUBLISHABLE_KEY=
 CLERK_AUTHORIZED_PARTIES=https://narrial.in
 CORS_ALLOWED_ORIGINS=https://narrial.in
 META_APP_ID=
+META_LOGIN_CONFIG_ID=
 META_APP_SECRET=
 META_INSTAGRAM_REDIRECT_URI=https://api-dev.narrial.in/api/integrations/instagram/callback
 META_WEBHOOK_VERIFY_TOKEN=
@@ -120,3 +121,8 @@ https://<backend-host>/api/integrations/instagram/callback
 Register that exact value in the Meta app's valid OAuth redirect URIs. Set
 `NARRIAL_WEB_APP_URL`, `CLERK_AUTHORIZED_PARTIES`, and `CORS_ALLOWED_ORIGINS` to
 the exact deployed frontend origin.
+
+New Meta apps use Instagram API with Unified Login. Create the configuration
+from the Instagram use case's guided setup, then set `META_LOGIN_CONFIG_ID` to
+its configuration ID. Narrial uses the resulting system-user access token on
+`graph.facebook.com` and requires exactly one Instagram account per connection.

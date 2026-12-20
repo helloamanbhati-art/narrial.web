@@ -1,5 +1,6 @@
 export type MetaConfig = Readonly<{
   appId: string
+  loginConfigId: string
   appSecret: string
   redirectUri: string
   webhookVerifyToken: string
@@ -10,11 +11,14 @@ export type MetaConfig = Readonly<{
   webAppUrl: string
 }>
 
-const defaultAuthorizationEndpoint = 'https://www.instagram.com/oauth/authorize'
+const defaultAuthorizationEndpoint = 'https://www.facebook.com/dialog/oauth'
 
 export function parseMetaConfig(environment: Readonly<Record<string, string | undefined>>): MetaConfig {
   const appId = environment.META_APP_ID?.trim() ?? ''
   if (!/^\d{5,30}$/.test(appId)) throw new Error('META_APP_ID must be a numeric Meta application ID')
+
+  const loginConfigId = environment.META_LOGIN_CONFIG_ID?.trim() ?? ''
+  if (!/^\d{5,30}$/.test(loginConfigId)) throw new Error('META_LOGIN_CONFIG_ID must be a numeric Facebook Login for Business configuration ID')
 
   const appSecret = environment.META_APP_SECRET?.trim() ?? ''
   if (!appSecret) throw new Error('META_APP_SECRET is missing')
@@ -37,15 +41,15 @@ export function parseMetaConfig(environment: Readonly<Record<string, string | un
 
   const tokenEndpoint = environment.META_TOKEN_ENDPOINT
     ? parseHttpsUrl(environment.META_TOKEN_ENDPOINT, 'META_TOKEN_ENDPOINT')
-    : 'https://api.instagram.com/oauth/access_token'
+    : 'https://graph.facebook.com/v27.0/oauth/access_token'
   const graphEndpoint = environment.META_GRAPH_ENDPOINT
     ? parseHttpsUrl(environment.META_GRAPH_ENDPOINT, 'META_GRAPH_ENDPOINT')
-    : 'https://graph.instagram.com/'
+    : 'https://graph.facebook.com/v27.0/'
   const webAppUrl = environment.NARRIAL_WEB_APP_URL
     ? parseHttpsUrl(environment.NARRIAL_WEB_APP_URL, 'NARRIAL_WEB_APP_URL')
     : 'http://localhost:5173/'
 
-  return { appId, appSecret, redirectUri, webhookVerifyToken, tokenEncryptionKey, authorizationEndpoint, tokenEndpoint, graphEndpoint, webAppUrl }
+  return { appId, loginConfigId, appSecret, redirectUri, webhookVerifyToken, tokenEncryptionKey, authorizationEndpoint, tokenEndpoint, graphEndpoint, webAppUrl }
 }
 
 function parseHttpsUrl(value: string | undefined, name: string): string {

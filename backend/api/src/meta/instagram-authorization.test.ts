@@ -6,6 +6,7 @@ import { createInstagramAuthorizationService, type OauthTransaction } from './in
 
 const config = parseMetaConfig({
   META_APP_ID: '123456789012345',
+  META_LOGIN_CONFIG_ID: '987654321098765',
   META_APP_SECRET: 'development-secret-value',
   META_INSTAGRAM_REDIRECT_URI: 'https://api-dev.narrial.in/api/integrations/instagram/callback',
   META_WEBHOOK_VERIFY_TOKEN: 'a'.repeat(64),
@@ -42,10 +43,14 @@ describe('Instagram authorization service', () => {
     const url = new URL(result.authorizationUrl)
     const state = url.searchParams.get('state')!
 
-    expect(url.origin + url.pathname).toBe('https://www.instagram.com/oauth/authorize')
+    expect(url.origin + url.pathname).toBe('https://www.facebook.com/dialog/oauth')
     expect(url.searchParams.get('client_id')).toBe(config.appId)
+    expect(url.searchParams.get('config_id')).toBe(config.loginConfigId)
     expect(url.searchParams.get('redirect_uri')).toBe(config.redirectUri)
-    expect(url.searchParams.get('scope')).toBe('instagram_business_basic,instagram_business_manage_comments')
+    expect(url.searchParams.get('scope')).toBeNull()
+    expect(url.searchParams.get('override_default_response_type')).toBe('true')
+    expect(url.searchParams.get('display')).toBe('popup')
+    expect(url.searchParams.get('prompt')).toBe('login')
     expect(state.length).toBeGreaterThanOrEqual(40)
     expect(result.expiresAt).toBe('2026-12-11T10:10:00.000Z')
     expect(transactions).toHaveLength(1)

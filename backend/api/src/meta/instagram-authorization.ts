@@ -44,9 +44,12 @@ export function createInstagramAuthorizationService(input: Readonly<{
 
       const url = new URL(input.config.authorizationEndpoint)
       url.searchParams.set('client_id', input.config.appId)
+      url.searchParams.set('config_id', input.config.loginConfigId)
       url.searchParams.set('redirect_uri', input.config.redirectUri)
       url.searchParams.set('response_type', 'code')
-      url.searchParams.set('scope', 'instagram_business_basic,instagram_business_manage_comments')
+      url.searchParams.set('override_default_response_type', 'true')
+      url.searchParams.set('display', 'popup')
+      url.searchParams.set('prompt', 'login')
       url.searchParams.set('state', state)
 
       return { authorizationUrl: url.toString(), expiresAt: expiresAt.toISOString() }

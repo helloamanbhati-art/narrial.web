@@ -9,6 +9,7 @@ const workspaceId = '2d2a1f3f-8308-4a0c-bff2-f859ed18d46a'
 async function withServer(identity: { clerkUserId: string } | null, run: (origin: string) => Promise<void>) {
   const config = parseMetaConfig({
     META_APP_ID: '123456789012345',
+    META_LOGIN_CONFIG_ID: '987654321098765',
     META_APP_SECRET: 'development-secret-value',
     META_INSTAGRAM_REDIRECT_URI: 'https://api-dev.narrial.in/api/integrations/instagram/callback',
     META_WEBHOOK_VERIFY_TOKEN: 'a'.repeat(64),
@@ -61,7 +62,7 @@ describe('POST Instagram authorization endpoint', () => {
       const body = await response.json() as { data: { authorizationUrl: string } }
       expect(response.status).toBe(201)
       expect(response.headers.get('cache-control')).toBe('no-store')
-      expect(new URL(body.data.authorizationUrl).hostname).toBe('www.instagram.com')
+      expect(new URL(body.data.authorizationUrl).hostname).toBe('www.facebook.com')
       expect(JSON.stringify(body)).not.toContain('development-secret-value')
     })
   })

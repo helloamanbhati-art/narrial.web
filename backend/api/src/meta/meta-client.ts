@@ -25,56 +25,50 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
         throw new MetaProviderError('Meta returned an invalid authorization code')
       }
 
-      const form = new URLSearchParams({
-        client_id: config.appId,
-        client_secret: config.appSecret,
-        grant_type: 'authorization_code',
-        redirect_uri: config.redirectUri,
-        code,
-      })
-      const shortResponse = await requestJson(fetcher, config.tokenEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: form,
-      })
-      const shortToken = requiredString(shortResponse, 'access_token')
-      const shortUserId = optionalIdentifier(shortResponse, 'user_id')
-
-      const exchangeUrl = new URL('access_token', config.graphEndpoint)
-      exchangeUrl.searchParams.set('grant_type', 'ig_exchange_token')
+      const exchangeUrl = new URL(config.tokenEndpoint)
+      exchangeUrl.searchParams.set('client_id', config.appId)
       exchangeUrl.searchParams.set('client_secret', config.appSecret)
-      exchangeUrl.searchParams.set('access_token', shortToken)
-      const longResponse = await requestJson(fetcher, exchangeUrl, { method: 'GET' })
-      const accessToken = requiredString(longResponse, 'access_token')
-      const expiresIn = optionalPositiveInteger(longResponse, 'expires_in')
+      exchangeUrl.searchParams.set('redirect_uri', config.redirectUri)
+      exchangeUrl.searchParams.set('code', code)
+      const tokenResponse = await requestJson(fetcher, exchangeUrl, { method: 'GET' })
+      const accessToken = requiredString(tokenResponse, 'access_token')
+      const expiresIn = optionalPositiveInteger(tokenResponse, 'expires_in')
 
-      const profileUrl = new URL('me', config.graphEndpoint)
-      profileUrl.searchParams.set('fields', 'user_id,username,account_type')
-      profileUrl.searchParams.set('access_token', accessToken)
-      const profile = await requestJson(fetcher, profileUrl, { method: 'GET' })
-      const externalAccountId = optionalIdentifier(profile, 'user_id')
-        ?? optionalIdentifier(profile, 'id')
-        ?? shortUserId
-      if (!externalAccountId) throw new MetaProviderError('Meta account response did not include an account ID')
+      const accountsUrl = new URL('me/assigned_instagram_accounts', config.graphEndpoint)
+      accountsUrl.searchParams.set('fields', 'id,username')
+      accountsUrl.searchParams.set('limit', '2')
+      accountsUrl.searchParams.set('access_token', accessToken)
+      const accounts = parseAssignedAccounts(await requestJson(fetcher, accountsUrl, { method: 'GET' }))
+      if (accounts.length !== 1) throw new MetaProviderError('Meta must return exactly one Instagram account')
+      const account = accounts[0]
 
       const permissionsUrl = new URL('me/permissions', config.graphEndpoint)
       permissionsUrl.searchParams.set('access_token', accessToken)
       const permissions = await requestJson(fetcher, permissionsUrl, { method: 'GET' })
       const grantedScopes = parseGrantedScopes(permissions)
-      for (const required of ['instagram_business_basic', 'instagram_business_manage_comments']) {
+      for (const required of ['instagram_basic', 'instagram_manage_comments']) {
         if (!grantedScopes.includes(required)) throw new MetaProviderError(`Required Meta permission was not granted: ${required}`)
       }
 
       return {
-        externalAccountId,
-        username: optionalString(profile, 'username'),
-        accountType: optionalString(profile, 'account_type'),
+        externalAccountId: account.id,
+        username: account.username,
+        accountType: null,
         grantedScopes,
         accessToken,
         expiresAt: expiresIn === null ? null : new Date(Date.now() + expiresIn * 1000),
       }
     },
   }
+}
+
+function parseAssignedAccounts(value: Record<string, unknown>): Array<{ id: string; username: string | null }> {
+  if (!Array.isArray(value.data)) return []
+  return value.data.flatMap((entry) => {
+    if (!isRecord(entry)) return []
+    const id = optionalIdentifier(entry, 'id')
+    return id ? [{ id, username: optionalString(entry, 'username') }] : []
+  })
 }
 
 async function requestJson(fetcher: typeof fetch, url: string | URL, init: RequestInit): Promise<Record<string, unknown>> {

@@ -9,6 +9,7 @@ import type { OauthTransactionStore } from './instagram-authorization.js'
 const workspaceId = '2d2a1f3f-8308-4a0c-bff2-f859ed18d46a'
 const config = parseMetaConfig({
   META_APP_ID: '123456789012345',
+  META_LOGIN_CONFIG_ID: '987654321098765',
   META_APP_SECRET: 'development-secret-value',
   META_INSTAGRAM_REDIRECT_URI: 'https://api-dev.narrial.in/api/integrations/instagram/callback',
   META_WEBHOOK_VERIFY_TOKEN: 'a'.repeat(64),
@@ -41,7 +42,7 @@ function setup() {
       async completeAuthorization() {
         return {
           externalAccountId: 'ig-123', username: 'narrial_store', accountType: 'BUSINESS',
-          grantedScopes: ['instagram_business_basic', 'instagram_business_manage_comments'],
+          grantedScopes: ['instagram_basic', 'instagram_manage_comments'],
           accessToken: 'plaintext-token', expiresAt: new Date('2027-01-10T00:00:00.000Z'),
         }
       },
