@@ -22,6 +22,14 @@ describe('parseMetaConfig', () => {
     expect(config.graphEndpoint).toBe('https://graph.facebook.com/v27.0/')
   })
 
+  it('uses Narrial production Unified Login configuration when no override is set', () => {
+    const { META_LOGIN_CONFIG_ID: _omitted, ...environment } = validEnvironment
+
+    const config = parseMetaConfig(environment)
+
+    expect(config.loginConfigId).toBe('2250165855922031')
+  })
+
   it('accepts the exact non-empty app secret issued by Meta without assuming its length', () => {
     const config = parseMetaConfig({ ...validEnvironment, META_APP_SECRET: 'short' })
 
