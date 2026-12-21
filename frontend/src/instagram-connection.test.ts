@@ -16,7 +16,16 @@ describe('Instagram connection API client', () => {
     }))
   })
 
-  it('accepts only the expected HTTPS Instagram authorization host', async () => {
+  it('accepts the exact Meta Business Login authorization endpoint', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      data: { authorizationUrl: 'https://www.facebook.com/dialog/oauth?client_id=123&state=secure-state' },
+    }), { status: 201, headers: { 'Content-Type': 'application/json' } })))
+
+    await expect(startInstagramConnection('workspace-1', async () => 'session-token'))
+      .resolves.toBe('https://www.facebook.com/dialog/oauth?client_id=123&state=secure-state')
+  })
+
+  it('rejects an authorization address outside the exact Meta endpoint', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
       data: { authorizationUrl: 'https://attacker.example/oauth' },
     }), { status: 201, headers: { 'Content-Type': 'application/json' } })))

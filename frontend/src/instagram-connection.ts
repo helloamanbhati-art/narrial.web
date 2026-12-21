@@ -38,7 +38,12 @@ export async function startInstagramConnection(workspaceId: string, getToken: To
     `/api/workspaces/${workspaceId}/integrations/instagram/authorize`, getToken, { method: 'POST' },
   )
   const url = new URL(result.authorizationUrl)
-  if (url.protocol !== 'https:' || url.hostname !== 'www.instagram.com') {
+  if (
+    url.origin !== 'https://www.facebook.com'
+    || url.pathname !== '/dialog/oauth'
+    || url.username
+    || url.password
+  ) {
     throw new Error('Narrial received an invalid Instagram authorization address.')
   }
   return url.toString()
