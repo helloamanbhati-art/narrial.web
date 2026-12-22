@@ -6,6 +6,14 @@ import type { InstagramAuthorizationService } from './meta/instagram-authorizati
 import type { InstagramCallbackService } from './meta/instagram-callback.js'
 import type { InstagramStatusService } from './meta/instagram-status.js'
 import type { CurrentWorkspaceService } from './auth/current-workspace.js'
+import { MetaProviderError, type MetaProviderDiagnostics } from './meta/meta-client.js'
+
+export type ApiErrorEvent = Readonly<{
+  event: 'meta_authorization_failed'
+  requestId: string
+}> & MetaProviderDiagnostics
+
+export type ApiErrorLogger = (event: ApiErrorEvent) => void
 
 type ApiDependencies = Readonly<{
   identityResolver: IdentityResolver
@@ -14,6 +22,7 @@ type ApiDependencies = Readonly<{
   instagramStatus?: InstagramStatusService
   currentWorkspace?: CurrentWorkspaceService
   corsAllowedOrigins?: readonly string[]
+  errorLogger?: ApiErrorLogger
 }>
 
 export function createApiRequestHandler(dependencies?: ApiDependencies) {
@@ -103,6 +112,7 @@ export function createApiRequestHandler(dependencies?: ApiDependencies) {
         response.end()
       } catch (error) {
         const status = getSafeStatus(error)
+        logMetaAuthorizationFailure(error, requestId, dependencies.errorLogger)
         sendError(response, status, getSafeCode(error), status === 500 ? 'Unable to complete Instagram connection' : getSafeMessage(error), requestId)
       }
       return
@@ -153,4 +163,17 @@ function getSafeCode(error: unknown): string {
 
 function getSafeMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Request failed'
+}
+
+function logMetaAuthorizationFailure(error: unknown, requestId: string, logger: ApiErrorLogger = defaultErrorLogger) {
+  if (!(error instanceof MetaProviderError)) return
+  try {
+    logger({ event: 'meta_authorization_failed', requestId, ...error.diagnostics })
+  } catch {
+    // Logging must never replace the safe API response.
+  }
+}
+
+function defaultErrorLogger(event: ApiErrorEvent) {
+  console.error(JSON.stringify(event))
 }

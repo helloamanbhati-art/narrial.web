@@ -42,7 +42,7 @@ function setup() {
       async completeAuthorization() {
         return {
           externalAccountId: 'ig-123', username: 'narrial_store', accountType: 'BUSINESS',
-          grantedScopes: ['instagram_basic', 'instagram_manage_comments'],
+          grantedScopes: ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages'],
           accessToken: 'plaintext-token', expiresAt: new Date('2027-01-10T00:00:00.000Z'),
         }
       },

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseMetaConfig } from './config.js'
-import { createMetaClient } from './meta-client.js'
+import { createMetaClient, MetaProviderError } from './meta-client.js'
 
 const config = parseMetaConfig({
   META_APP_ID: '123456789012345',
@@ -11,34 +11,59 @@ const config = parseMetaConfig({
   META_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
 })
 
+const allRequiredScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages']
+
 describe('Meta OAuth client', () => {
-  it('exchanges the code, validates account data, and verifies permissions', async () => {
+  it('exchanges a Unified Login code, validates the assigned account, and inspects the system-user token', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(json({ access_token: 'system-user-token' }))
       .mockResolvedValueOnce(json({ data: [{ id: 'ig-123', username: 'narrial_store' }] }))
-      .mockResolvedValueOnce(json({ data: [
-        { permission: 'instagram_basic', status: 'granted' },
-        { permission: 'instagram_manage_comments', status: 'granted' },
-      ] }))
+      .mockResolvedValueOnce(json({ data: {
+        app_id: config.appId,
+        is_valid: true,
+        scopes: allRequiredScopes,
+      } }))
     const result = await createMetaClient(config, fetcher).completeAuthorization('valid-code')
     expect(result).toMatchObject({
       externalAccountId: 'ig-123',
       username: 'narrial_store',
       accessToken: 'system-user-token',
+      grantedScopes: allRequiredScopes,
       expiresAt: null,
     })
     expect(fetcher).toHaveBeenCalledTimes(3)
     expect(String(fetcher.mock.calls[0][0])).toContain('client_secret=development-secret-value')
     expect(String(fetcher.mock.calls[1][0])).toContain('/me/assigned_instagram_accounts')
+    expect(String(fetcher.mock.calls[2][0])).toContain('/debug_token')
+    expect(String(fetcher.mock.calls[2][0])).not.toContain('/me/permissions')
+    expect(fetcher.mock.calls[2][1]).toMatchObject({
+      headers: { Authorization: 'Bearer 123456789012345|development-secret-value' },
+    })
   })
 
-  it('fails closed when required permissions are missing', async () => {
-    const fetcher = vi.fn()
-      .mockResolvedValueOnce(json({ access_token: 'system-user-token' }))
-      .mockResolvedValueOnce(json({ data: [{ id: 'ig-123' }] }))
-      .mockResolvedValueOnce(json({ data: [{ permission: 'instagram_basic', status: 'granted' }] }))
+  it('accepts required permissions reported as granular scopes', async () => {
+    const fetcher = successfulFetcher({
+      app_id: config.appId,
+      is_valid: true,
+      granular_scopes: allRequiredScopes.map((scope) => ({ scope, target_ids: ['ig-123'] })),
+    })
+
     await expect(createMetaClient(config, fetcher).completeAuthorization('valid-code'))
-      .rejects.toThrow('instagram_manage_comments')
+      .resolves.toMatchObject({ grantedScopes: allRequiredScopes })
+  })
+
+  it('fails closed when the DM permission is missing', async () => {
+    const fetcher = successfulFetcher({
+      app_id: config.appId,
+      is_valid: true,
+      scopes: ['instagram_basic', 'instagram_manage_comments'],
+    })
+
+    await expect(createMetaClient(config, fetcher).completeAuthorization('valid-code'))
+      .rejects.toMatchObject({
+        message: 'Meta rejected the authorization request',
+        diagnostics: { stage: 'token_inspection' },
+      })
   })
 
   it('fails closed when Meta returns more than one Instagram account', async () => {
@@ -47,15 +72,72 @@ describe('Meta OAuth client', () => {
       .mockResolvedValueOnce(json({ data: [{ id: 'ig-123' }, { id: 'ig-456' }] }))
 
     await expect(createMetaClient(config, fetcher).completeAuthorization('valid-code'))
-      .rejects.toThrow('exactly one Instagram account')
+      .rejects.toMatchObject({ diagnostics: { stage: 'assigned_instagram_accounts' } })
   })
 
-  it('does not expose provider error bodies', async () => {
-    const fetcher = vi.fn().mockResolvedValueOnce(json({ error: { message: 'secret provider detail' } }, 400))
-    await expect(createMetaClient(config, fetcher).completeAuthorization('valid-code'))
-      .rejects.toThrow('Meta rejected the authorization request')
+  it.each([
+    ['code_exchange', 0],
+    ['assigned_instagram_accounts', 1],
+    ['token_inspection', 2],
+  ] as const)('attributes sanitized provider diagnostics to %s', async (stage, failingCall) => {
+    const responses = [
+      json({ access_token: 'system-user-token' }),
+      json({ data: [{ id: 'ig-123' }] }),
+      json({ data: { app_id: config.appId, is_valid: true, scopes: allRequiredScopes } }),
+    ]
+    responses[failingCall] = json({
+      error: {
+        message: 'provider detail with secret-access-token',
+        code: 190,
+        error_subcode: 463,
+        fbtrace_id: 'safe_trace-123',
+        extra: { access_token: 'secret-access-token' },
+      },
+    }, 400)
+    const fetcher = vi.fn()
+    for (const response of responses) fetcher.mockResolvedValueOnce(response)
+
+    const error = await createMetaClient(config, fetcher).completeAuthorization('valid-code').catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(MetaProviderError)
+    expect(error).toMatchObject({
+      message: 'Meta rejected the authorization request',
+      diagnostics: {
+        stage,
+        httpStatus: 400,
+        metaErrorCode: 190,
+        metaErrorSubcode: 463,
+        metaTraceId: 'safe_trace-123',
+      },
+    })
+    expect(JSON.stringify(error)).not.toContain('provider detail')
+    expect(JSON.stringify(error)).not.toContain('secret-access-token')
+  })
+
+  it('drops unsafe provider diagnostic fields', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({
+      error: {
+        code: '190',
+        error_subcode: -1,
+        fbtrace_id: 'unsafe trace with spaces',
+        access_token: 'secret-access-token',
+      },
+    }, 400))
+
+    const error = await createMetaClient(config, fetcher).completeAuthorization('valid-code').catch((reason: unknown) => reason)
+    expect(error).toMatchObject({ diagnostics: { stage: 'code_exchange', httpStatus: 400 } })
+    expect((error as MetaProviderError).diagnostics).not.toHaveProperty('metaErrorCode')
+    expect((error as MetaProviderError).diagnostics).not.toHaveProperty('metaErrorSubcode')
+    expect((error as MetaProviderError).diagnostics).not.toHaveProperty('metaTraceId')
+    expect(JSON.stringify(error)).not.toContain('secret-access-token')
   })
 })
+
+function successfulFetcher(inspectionData: Record<string, unknown>) {
+  return vi.fn()
+    .mockResolvedValueOnce(json({ access_token: 'system-user-token' }))
+    .mockResolvedValueOnce(json({ data: [{ id: 'ig-123', username: 'narrial_store' }] }))
+    .mockResolvedValueOnce(json({ data: inspectionData }))
+}
 
 function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })

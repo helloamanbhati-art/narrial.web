@@ -9,6 +9,16 @@ export type MetaAccount = Readonly<{
   expiresAt: Date | null
 }>
 
+export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection'
+
+export type MetaProviderDiagnostics = Readonly<{
+  stage: MetaAuthorizationStage
+  httpStatus?: number
+  metaErrorCode?: number
+  metaErrorSubcode?: number
+  metaTraceId?: string
+}>
+
 export interface MetaClient {
   completeAuthorization(code: string): Promise<MetaAccount>
 }
@@ -16,13 +26,20 @@ export interface MetaClient {
 export class MetaProviderError extends Error {
   readonly code = 'META_AUTHORIZATION_FAILED'
   readonly status = 422
+
+  constructor(readonly diagnostics: MetaProviderDiagnostics) {
+    super('Meta rejected the authorization request')
+    this.name = 'MetaProviderError'
+  }
 }
+
+const requiredScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages'] as const
 
 export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fetch): MetaClient {
   return {
     async completeAuthorization(code) {
       if (code.length < 1 || code.length > 4096 || /[\u0000-\u001F\u007F]/.test(code)) {
-        throw new MetaProviderError('Meta returned an invalid authorization code')
+        throw new MetaProviderError({ stage: 'code_exchange' })
       }
 
       const exchangeUrl = new URL(config.tokenEndpoint)
@@ -30,24 +47,36 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
       exchangeUrl.searchParams.set('client_secret', config.appSecret)
       exchangeUrl.searchParams.set('redirect_uri', config.redirectUri)
       exchangeUrl.searchParams.set('code', code)
-      const tokenResponse = await requestJson(fetcher, exchangeUrl, { method: 'GET' })
-      const accessToken = requiredString(tokenResponse, 'access_token')
+      const tokenResponse = await requestJson(fetcher, exchangeUrl, { method: 'GET' }, 'code_exchange')
+      const accessToken = requiredString(tokenResponse, 'access_token', 'code_exchange')
       const expiresIn = optionalPositiveInteger(tokenResponse, 'expires_in')
 
       const accountsUrl = new URL('me/assigned_instagram_accounts', config.graphEndpoint)
       accountsUrl.searchParams.set('fields', 'id,username')
       accountsUrl.searchParams.set('limit', '2')
       accountsUrl.searchParams.set('access_token', accessToken)
-      const accounts = parseAssignedAccounts(await requestJson(fetcher, accountsUrl, { method: 'GET' }))
-      if (accounts.length !== 1) throw new MetaProviderError('Meta must return exactly one Instagram account')
+      const accounts = parseAssignedAccounts(await requestJson(
+        fetcher, accountsUrl, { method: 'GET' }, 'assigned_instagram_accounts',
+      ))
+      if (accounts.length !== 1) throw new MetaProviderError({ stage: 'assigned_instagram_accounts' })
       const account = accounts[0]
 
-      const permissionsUrl = new URL('me/permissions', config.graphEndpoint)
-      permissionsUrl.searchParams.set('access_token', accessToken)
-      const permissions = await requestJson(fetcher, permissionsUrl, { method: 'GET' })
-      const grantedScopes = parseGrantedScopes(permissions)
-      for (const required of ['instagram_basic', 'instagram_manage_comments']) {
-        if (!grantedScopes.includes(required)) throw new MetaProviderError(`Required Meta permission was not granted: ${required}`)
+      // Unified Login returns a Business Integration System User token. Inspect it through
+      // Meta's token debugger instead of the User-only /me/permissions edge.
+      // Source: https://developers.facebook.com/docs/graph-api/reference/debug_token
+      const inspectionUrl = new URL('debug_token', config.graphEndpoint)
+      inspectionUrl.searchParams.set('input_token', accessToken)
+      const inspection = await requestJson(fetcher, inspectionUrl, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${config.appId}|${config.appSecret}` },
+      }, 'token_inspection')
+      const inspectionData = requiredRecord(inspection, 'data', 'token_inspection')
+      if (inspectionData.is_valid !== true || inspectionData.app_id !== config.appId) {
+        throw new MetaProviderError({ stage: 'token_inspection' })
+      }
+      const grantedScopes = parseGrantedScopes(inspectionData)
+      for (const required of requiredScopes) {
+        if (!grantedScopes.includes(required)) throw new MetaProviderError({ stage: 'token_inspection' })
       }
 
       return {
@@ -71,33 +100,60 @@ function parseAssignedAccounts(value: Record<string, unknown>): Array<{ id: stri
   })
 }
 
-async function requestJson(fetcher: typeof fetch, url: string | URL, init: RequestInit): Promise<Record<string, unknown>> {
+async function requestJson(
+  fetcher: typeof fetch,
+  url: string | URL,
+  init: RequestInit,
+  stage: MetaAuthorizationStage,
+): Promise<Record<string, unknown>> {
   let response: Response
   try {
     response = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(10_000) })
   } catch {
-    throw new MetaProviderError('Meta is temporarily unavailable')
+    throw new MetaProviderError({ stage })
   }
   const text = await response.text()
-  if (text.length > 1_000_000) throw new MetaProviderError('Meta returned an oversized response')
+  if (text.length > 1_000_000) throw new MetaProviderError({ stage, httpStatus: response.status })
   let value: unknown
-  try { value = JSON.parse(text) } catch { throw new MetaProviderError('Meta returned an invalid response') }
-  if (!response.ok || !isRecord(value) || isRecord(value.error)) throw new MetaProviderError('Meta rejected the authorization request')
+  try { value = JSON.parse(text) } catch { throw new MetaProviderError({ stage, httpStatus: response.status }) }
+  if (!response.ok || !isRecord(value) || isRecord(value.error)) {
+    throw new MetaProviderError(providerDiagnostics(stage, response.status, value))
+  }
   return value
 }
 
-function parseGrantedScopes(value: Record<string, unknown>): string[] {
-  if (Array.isArray(value.scopes)) return value.scopes.filter((scope): scope is string => typeof scope === 'string')
-  if (!Array.isArray(value.data)) return []
-  return value.data.flatMap((entry) => isRecord(entry)
-    && typeof entry.permission === 'string'
-    && (entry.status === 'granted' || entry.status === undefined)
-    ? [entry.permission] : [])
+function providerDiagnostics(stage: MetaAuthorizationStage, httpStatus: number, value: unknown): MetaProviderDiagnostics {
+  const providerError = isRecord(value) && isRecord(value.error) ? value.error : null
+  const metaErrorCode = providerError ? safeInteger(providerError.code) : null
+  const metaErrorSubcode = providerError ? safeInteger(providerError.error_subcode) : null
+  const metaTraceId = providerError ? safeTraceId(providerError.fbtrace_id) : null
+  return {
+    stage,
+    httpStatus,
+    ...(metaErrorCode !== null ? { metaErrorCode } : {}),
+    ...(metaErrorSubcode !== null ? { metaErrorSubcode } : {}),
+    ...(metaTraceId !== null ? { metaTraceId } : {}),
+  }
 }
 
-function requiredString(value: Record<string, unknown>, key: string): string {
+function parseGrantedScopes(value: Record<string, unknown>): string[] {
+  const scopes = Array.isArray(value.scopes)
+    ? value.scopes.filter((scope): scope is string => typeof scope === 'string')
+    : []
+  const granularScopes = Array.isArray(value.granular_scopes)
+    ? value.granular_scopes.flatMap((entry) => isRecord(entry) && typeof entry.scope === 'string' ? [entry.scope] : [])
+    : []
+  return [...new Set([...scopes, ...granularScopes])]
+}
+
+function requiredRecord(value: Record<string, unknown>, key: string, stage: MetaAuthorizationStage): Record<string, unknown> {
+  if (!isRecord(value[key])) throw new MetaProviderError({ stage })
+  return value[key]
+}
+
+function requiredString(value: Record<string, unknown>, key: string, stage: MetaAuthorizationStage): string {
   const result = optionalString(value, key)
-  if (!result || result.length > 16_384) throw new MetaProviderError(`Meta response did not include ${key}`)
+  if (!result || result.length > 16_384) throw new MetaProviderError({ stage })
   return result
 }
 
@@ -112,6 +168,14 @@ function optionalIdentifier(value: Record<string, unknown>, key: string): string
 
 function optionalPositiveInteger(value: Record<string, unknown>, key: string): number | null {
   return Number.isInteger(value[key]) && (value[key] as number) > 0 ? value[key] as number : null
+}
+
+function safeInteger(value: unknown): number | null {
+  return Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : null
+}
+
+function safeTraceId(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

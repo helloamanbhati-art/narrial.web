@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createApiServer, type ApiErrorEvent } from '../server.js'
+import { MetaProviderError } from './meta-client.js'
+
+describe('GET Instagram callback diagnostics', () => {
+  it('logs only structured Meta diagnostics with the public request ID', async () => {
+    const events: ApiErrorEvent[] = []
+    const logger = vi.fn((event: ApiErrorEvent) => events.push(event))
+    const server = createApiServer({
+      identityResolver: { async resolve() { return null } },
+      instagramAuthorization: {
+        async authorize() {
+          return { authorizationUrl: 'https://www.facebook.com/dialog/oauth', expiresAt: new Date(0).toISOString() }
+        },
+      },
+      instagramCallback: {
+        async handle() {
+          throw new MetaProviderError({
+            stage: 'assigned_instagram_accounts',
+            httpStatus: 400,
+            metaErrorCode: 190,
+            metaErrorSubcode: 463,
+            metaTraceId: 'safe_trace-123',
+          })
+        },
+      },
+      errorLogger: logger,
+    })
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('Expected TCP address')
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/api/integrations/instagram/callback?state=${'s'.repeat(43)}&code=sensitive-code`,
+      )
+      const body = await response.json() as { error: { code: string; message: string; requestId: string } }
+
+      expect(response.status).toBe(422)
+      expect(body.error).toMatchObject({
+        code: 'META_AUTHORIZATION_FAILED',
+        message: 'Meta rejected the authorization request',
+      })
+      expect(events).toEqual([{
+        event: 'meta_authorization_failed',
+        requestId: body.error.requestId,
+        stage: 'assigned_instagram_accounts',
+        httpStatus: 400,
+        metaErrorCode: 190,
+        metaErrorSubcode: 463,
+        metaTraceId: 'safe_trace-123',
+      }])
+      expect(JSON.stringify({ body, events })).not.toContain('sensitive-code')
+      expect(JSON.stringify({ body, events })).not.toContain('access_token')
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+    }
+  })
+})

@@ -4,6 +4,7 @@ dist/
 .env
 .env.local
 *.log
+*.code-workspace
 .chrome-auth-runtime/
 .edge-auth-runtime/
 .edge-auth-static/
