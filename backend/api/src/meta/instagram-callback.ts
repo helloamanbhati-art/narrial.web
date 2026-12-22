@@ -18,18 +18,27 @@ export function createInstagramCallbackService(input: Readonly<{
   connectionStore: InstagramConnectionStore
   metaClient: MetaClient
 }>) {
+  function destination(result: 'connected' | 'failed', reason?: string, requestId?: string): string {
+    const url = new URL('/onboarding', input.config.webAppUrl)
+    url.searchParams.set('instagram', result)
+    if (reason) url.searchParams.set('reason', reason)
+    if (requestId) url.searchParams.set('requestId', requestId)
+    return url.toString()
+  }
+
   return {
+    failureDestination(reason: string, requestId: string): string {
+      return destination('failed', reason, requestId)
+    },
+
     async handle(params: Readonly<{ state: string | null; code: string | null; error: string | null }>): Promise<string> {
       if (!params.state || !/^[A-Za-z0-9_-]{40,128}$/.test(params.state)) throw new InvalidOauthStateError('Instagram connection could not be verified')
       const stateHash = createHash('sha256').update(params.state, 'utf8').digest('hex')
       const transaction = await input.transactionStore.consume(stateHash)
       if (!transaction) throw new InvalidOauthStateError('Instagram connection has expired or was already used')
 
-      const destination = new URL('/onboarding', input.config.webAppUrl)
       if (params.error) {
-        destination.searchParams.set('instagram', 'failed')
-        destination.searchParams.set('reason', 'access_denied')
-        return destination.toString()
+        return destination('failed', 'access_denied')
       }
       if (!params.code) throw new InvalidOauthStateError('Meta did not return an authorization code')
 
@@ -46,8 +55,7 @@ export function createInstagramCallbackService(input: Readonly<{
         encryptedToken,
         correlationId: randomUUID(),
       })
-      destination.searchParams.set('instagram', 'connected')
-      return destination.toString()
+      return destination('connected')
     },
   }
 }

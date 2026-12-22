@@ -3,7 +3,7 @@ import { createApiServer, type ApiErrorEvent } from '../server.js'
 import { MetaProviderError } from './meta-client.js'
 
 describe('GET Instagram callback diagnostics', () => {
-  it('logs only structured Meta diagnostics with the public request ID', async () => {
+  it('logs structured Meta diagnostics and redirects the browser back to Narrial', async () => {
     const events: ApiErrorEvent[] = []
     const logger = vi.fn((event: ApiErrorEvent) => events.push(event))
     const server = createApiServer({
@@ -23,6 +23,13 @@ describe('GET Instagram callback diagnostics', () => {
             metaTraceId: 'safe_trace-123',
           })
         },
+        failureDestination(reason, requestId) {
+          const destination = new URL('/onboarding', 'https://narrial.in')
+          destination.searchParams.set('instagram', 'failed')
+          destination.searchParams.set('reason', reason)
+          destination.searchParams.set('requestId', requestId)
+          return destination.toString()
+        },
       },
       errorLogger: logger,
     })
@@ -33,25 +40,29 @@ describe('GET Instagram callback diagnostics', () => {
       if (!address || typeof address === 'string') throw new Error('Expected TCP address')
       const response = await fetch(
         `http://127.0.0.1:${address.port}/api/integrations/instagram/callback?state=${'s'.repeat(43)}&code=sensitive-code`,
+        { redirect: 'manual' },
       )
-      const body = await response.json() as { error: { code: string; message: string; requestId: string } }
+      const destination = new URL(response.headers.get('location') ?? '')
+      const requestId = destination.searchParams.get('requestId')
 
-      expect(response.status).toBe(422)
-      expect(body.error).toMatchObject({
-        code: 'META_AUTHORIZATION_FAILED',
-        message: 'Meta rejected the authorization request',
-      })
+      expect(response.status).toBe(302)
+      expect(destination.origin).toBe('https://narrial.in')
+      expect(destination.pathname).toBe('/onboarding')
+      expect(destination.searchParams.get('instagram')).toBe('failed')
+      expect(destination.searchParams.get('reason')).toBe('authorization_failed')
+      expect(requestId).toBeTruthy()
+      expect(await response.text()).toBe('')
       expect(events).toEqual([{
         event: 'meta_authorization_failed',
-        requestId: body.error.requestId,
+        requestId,
         stage: 'assigned_instagram_accounts',
         httpStatus: 400,
         metaErrorCode: 190,
         metaErrorSubcode: 463,
         metaTraceId: 'safe_trace-123',
       }])
-      expect(JSON.stringify({ body, events })).not.toContain('sensitive-code')
-      expect(JSON.stringify({ body, events })).not.toContain('access_token')
+      expect(JSON.stringify({ destination: destination.toString(), events })).not.toContain('sensitive-code')
+      expect(JSON.stringify({ destination: destination.toString(), events })).not.toContain('access_token')
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
     }

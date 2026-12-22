@@ -13,11 +13,13 @@ import { commerceAnnouncement, commerceStageDuration, nextCommerceStage, type Co
 import { getReplyTypingDelay, getVisibleReply, MESSAGE_START_DELAY_MS, REPLY_SETTLE_DELAY_MS, REPLY_START_DELAY_MS } from './reply-animation'
 import { broadcastAnnouncement, broadcastStageDuration, nextBroadcastStage, type BroadcastStage } from './broadcast-workflow'
 import { ProductHome } from './ProductHome'
+import { getInstagramCallbackError } from './instagram-callback-result'
 import { rememberInstagramConnection } from './connection-intent'
 
 function SignedInProductHome() {
   const { getToken } = useAuth()
-  return <ProductHome profile={<UserButton showName />} getToken={getToken} />
+  const search = typeof window === 'undefined' ? '' : window.location.search
+  return <ProductHome profile={<UserButton showName />} initialError={getInstagramCallbackError(search)} getToken={getToken} />
 }
 
 const team = {

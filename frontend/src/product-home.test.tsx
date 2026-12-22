@@ -34,4 +34,13 @@ describe('Narrial product home', () => {
     expect(markup).toContain('class="dash-user"')
     expect(markup).toContain('Signed in as Asha')
   })
+
+  it('shows a retryable Instagram callback failure in the connection card', () => {
+    const markup = renderToStaticMarkup(
+      <ProductHome initialError="Instagram could not be connected. Please try again. Reference: 604d82ad-aa7c-4062-87c3-d9504d49b621" />,
+    )
+
+    expect(markup).toContain('Instagram could not be connected. Please try again. Reference: 604d82ad-aa7c-4062-87c3-d9504d49b621')
+    expect(markup).toContain('Connect Instagram')
+  })
 })

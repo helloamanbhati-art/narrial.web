@@ -108,12 +108,10 @@ export function createApiRequestHandler(dependencies?: ApiDependencies) {
           code: url.searchParams.get('code'),
           error: url.searchParams.get('error'),
         })
-        response.writeHead(302, { Location: destination })
-        response.end()
+        sendRedirect(response, destination)
       } catch (error) {
-        const status = getSafeStatus(error)
         logMetaAuthorizationFailure(error, requestId, dependencies.errorLogger)
-        sendError(response, status, getSafeCode(error), status === 500 ? 'Unable to complete Instagram connection' : getSafeMessage(error), requestId)
+        sendRedirect(response, dependencies.instagramCallback.failureDestination('authorization_failed', requestId))
       }
       return
     }
@@ -144,6 +142,12 @@ export function createApiServer(dependencies?: ApiDependencies) {
 function sendError(response: import('node:http').ServerResponse, status: number, code: string, message: string, requestId: string) {
   response.writeHead(status)
   response.end(JSON.stringify({ error: { code, message, requestId } }))
+}
+
+function sendRedirect(response: import('node:http').ServerResponse, destination: string) {
+  response.removeHeader('Content-Type')
+  response.writeHead(302, { Location: destination })
+  response.end()
 }
 
 function getSafeStatus(error: unknown): number {
