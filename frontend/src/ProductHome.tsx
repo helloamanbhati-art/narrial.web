@@ -18,8 +18,24 @@ export function filterAutomations<T extends AutomationItem>(items: T[], filter: 
 export const calculateRate = (numerator: number, denominator: number) => denominator > 0 ? numerator / denominator * 100 : 0
 export const percentagePointChange = (current: number, previous: number) => Number((current - previous).toFixed(2))
 
-function WorkspaceRail() {
-  return <aside className="dash-rail" aria-label="Workspace switcher"><span className="dash-active-rail" /><button className="dash-workspace-logo" type="button" aria-label="Narrial workspace"><img src="/narrial-logo.png" alt="" /><i><Camera /></i></button><button className="dash-rail-add" type="button" aria-label="Add workspace"><Plus /></button><button className="dash-help-orb" type="button" aria-label="Open navigation"><span /></button></aside>
+export function WorkspaceRail({ connection }: { connection: InstagramConnection | null }) {
+  const [failedPictureUrl, setFailedPictureUrl] = useState<string | null>(null)
+  const connected = connection?.state === 'ACTIVE' && !connection.requiresReauthorization
+  const pictureUrl = connected ? connection.profilePictureUrl : null
+  const profilePicture = pictureUrl && pictureUrl !== failedPictureUrl ? pictureUrl : null
+  const label = connected ? `Narrial workspace, Instagram @${connection.username ?? connection.externalAccountId}` : 'Narrial workspace'
+
+  return <aside className="dash-rail" aria-label="Workspace switcher">
+    <span className="dash-active-rail" />
+    <button className={`dash-workspace-logo${profilePicture ? ' has-profile-picture' : ''}`} type="button" aria-label={label}>
+      {profilePicture
+        ? <img src={profilePicture} alt="" referrerPolicy="no-referrer" onError={() => setFailedPictureUrl(profilePicture)} />
+        : <img src="/narrial-logo.png" alt="" />}
+      <i aria-hidden="true"><Camera /></i>
+    </button>
+    <button className="dash-rail-add" type="button" aria-label="Add workspace"><Plus /></button>
+    <button className="dash-help-orb" type="button" aria-label="Open navigation"><span /></button>
+  </aside>
 }
 
 function Sidebar({ collapsed, page, profile, connection, workspace, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; connection: InstagramConnection | null; workspace: Workspace | null; onPageChange: (page: WorkspacePage) => void }) {
@@ -72,7 +88,8 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
       const readyWorkspace = current ?? await bootstrapWorkspace(getToken)
       if (!active) return
       setWorkspace(readyWorkspace)
-      setConnection(await getInstagramConnection(readyWorkspace.id, getToken))
+      const readyConnection = await getInstagramConnection(readyWorkspace.id, getToken)
+      if (active) setConnection(readyConnection)
     }).catch(reason => active && setError(reason instanceof Error ? reason.message : 'Unable to load Instagram connection.'))
       .finally(() => active && setConnectionState('ready'))
     return () => { active = false }
@@ -97,5 +114,5 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
     }
   }
 
-  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}`} aria-label="Narrial workspace"><WorkspaceRail /><Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} onPageChange={setPage} /><main className="dash-main"><button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>{page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error} onConnect={connectInstagram} /> : page === 'automations' ? <AutomationsScreen /> : <StatsScreen />}</main></div>
+  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}`} aria-label="Narrial workspace"><WorkspaceRail connection={connection} /><Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} onPageChange={setPage} /><main className="dash-main"><button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>{page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error} onConnect={connectInstagram} /> : page === 'automations' ? <AutomationsScreen /> : <StatsScreen />}</main></div>
 }

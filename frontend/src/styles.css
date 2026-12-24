@@ -732,3 +732,5 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.dash-sidebar::-webkit-scrollbar
 .login-provider .login-provider-icon{width:23px;height:23px;color:#fff}
 .login-security{display:flex;align-items:center;justify-content:center;gap:7px}.login-security:before{content:none}.login-security-icon{width:14px;height:14px;flex:0 0 auto;color:currentColor}
 .instagram-connect>span:nth-child(2){min-width:0}.instagram-connect>.dash-primary{margin-left:auto;flex:0 0 auto}.instagram-connect>.dash-primary:disabled{cursor:wait;opacity:.65}
+.dash-workspace-logo.has-profile-picture{padding:0}
+.dash-workspace-logo.has-profile-picture>img{display:block;border-radius:50%;object-fit:cover}

@@ -24,7 +24,10 @@ export type InstagramConnectionStatus = Readonly<{
 
 export interface InstagramConnectionStore {
   save(input: SaveInstagramConnection): Promise<void>
-  get(workspaceId: string): Promise<InstagramConnectionStatus | null>
+  get(workspaceId: string): Promise<{
+    status: InstagramConnectionStatus
+    encryptedToken: EncryptedToken | null
+  } | null>
 }
 
 export class InstagramConnectionConflictError extends Error {
@@ -95,22 +98,42 @@ export function createPostgresInstagramConnectionStore(pool: Pool): InstagramCon
         account_username: string | null
         granted_scopes: string[]
         expires_at: Date | null
+        encrypted_access_token: string | null
+        initialization_vector: string | null
+        authentication_tag: string | null
+        encryption_key_version: number | null
       }>(
-        `select state, external_account_id, account_username, granted_scopes, expires_at
-           from channel_connections
-          where workspace_id = $1::uuid and provider = 'INSTAGRAM'
+        `select connection.state, connection.external_account_id, connection.account_username,
+                connection.granted_scopes, connection.expires_at, credentials.encrypted_access_token,
+                credentials.initialization_vector, credentials.authentication_tag, credentials.encryption_key_version
+           from channel_connections connection
+           left join instagram_connection_credentials credentials on credentials.connection_id = connection.id
+          where connection.workspace_id = $1::uuid and connection.provider = 'INSTAGRAM'
           limit 1`,
         [workspaceId],
       )
       const row = result.rows[0]
-      return row ? {
-        state: row.state,
-        externalAccountId: row.external_account_id,
-        username: row.account_username,
-        grantedScopes: row.granted_scopes,
-        expiresAt: row.expires_at?.toISOString() ?? null,
-        requiresReauthorization: row.state === 'REAUTH_REQUIRED' || (row.expires_at !== null && row.expires_at <= new Date()),
-      } : null
+      if (!row) return null
+      const encryptedToken: EncryptedToken | null = row.encryption_key_version === 1 && row.encrypted_access_token && row.initialization_vector && row.authentication_tag
+        ? {
+            ciphertext: row.encrypted_access_token,
+            initializationVector: row.initialization_vector,
+            authenticationTag: row.authentication_tag,
+            keyVersion: row.encryption_key_version,
+          }
+        : null
+
+      return {
+        status: {
+          state: row.state,
+          externalAccountId: row.external_account_id,
+          username: row.account_username,
+          grantedScopes: row.granted_scopes,
+          expiresAt: row.expires_at?.toISOString() ?? null,
+          requiresReauthorization: row.state === 'REAUTH_REQUIRED' || (row.expires_at !== null && row.expires_at <= new Date()),
+        },
+        encryptedToken,
+      }
     },
   }
 }

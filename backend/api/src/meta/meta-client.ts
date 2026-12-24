@@ -9,7 +9,7 @@ export type MetaAccount = Readonly<{
   expiresAt: Date | null
 }>
 
-export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection'
+export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture'
 
 export type MetaProviderDiagnostics = Readonly<{
   stage: MetaAuthorizationStage
@@ -35,9 +35,9 @@ export class MetaProviderError extends Error {
 
 const requiredScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages'] as const
 
-export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fetch): MetaClient {
+export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fetch) {
   return {
-    async completeAuthorization(code) {
+    async completeAuthorization(code: string): Promise<MetaAccount> {
       if (code.length < 1 || code.length > 4096 || /[\u0000-\u001F\u007F]/.test(code)) {
         throw new MetaProviderError({ stage: 'code_exchange' })
       }
@@ -89,7 +89,25 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
         expiresAt: expiresIn === null ? null : new Date(Date.now() + expiresIn * 1000),
       }
     },
+    async getProfilePictureUrl(accountId: string, accessToken: string): Promise<string | null> {
+      if (!/^\d{1,30}$/.test(accountId)) return null
+
+      const url = new URL(accountId, config.graphEndpoint)
+      url.searchParams.set('fields', 'profile_picture_url')
+      const profile = await requestJson(fetcher, url, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }, 'profile_picture', 2_000)
+      return profilePictureUrl(profile.profile_picture_url)
+    },
   }
+}
+
+function profilePictureUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const url = URL.parse(value)
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.searchParams.has('access_token')) return null
+  if (!url.hostname.endsWith('.cdninstagram.com') && !url.hostname.endsWith('.fbcdn.net')) return null
+  return url.href
 }
 
 function parseAssignedAccounts(value: Record<string, unknown>): Array<{ id: string; username: string | null }> {
@@ -106,10 +124,11 @@ async function requestJson(
   url: string | URL,
   init: RequestInit,
   stage: MetaAuthorizationStage,
+  timeoutMs = 10_000,
 ): Promise<Record<string, unknown>> {
   let response: Response
   try {
-    response = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(10_000) })
+    response = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
   } catch {
     throw new MetaProviderError({ stage })
   }

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ProductHome } from './ProductHome'
+import { ProductHome, WorkspaceRail } from './ProductHome'
 
 describe('Narrial product home', () => {
   it('renders an empty dashboard without fabricated activity', () => {
@@ -42,5 +42,24 @@ describe('Narrial product home', () => {
 
     expect(markup).toContain('Instagram could not be connected. Please try again. Reference: 604d82ad-aa7c-4062-87c3-d9504d49b621')
     expect(markup).toContain('Connect Instagram')
+  })
+
+  it('uses the connected Instagram picture for the workspace icon', () => {
+    const connection = {
+      state: 'ACTIVE',
+      externalAccountId: '17841400000000000',
+      username: 'narrialai',
+      profilePictureUrl: 'https://scontent.cdninstagram.com/avatar.jpg',
+      grantedScopes: [],
+      expiresAt: null,
+      requiresReauthorization: false,
+    }
+    const markup = renderToStaticMarkup(<WorkspaceRail connection={connection} />)
+
+    expect(markup).toContain('aria-label="Narrial workspace, Instagram @narrialai"')
+    expect(markup).toContain(`src="${connection.profilePictureUrl}"`)
+    expect(markup).not.toContain('/narrial-logo.png')
+    const fallback = renderToStaticMarkup(<WorkspaceRail connection={{ ...connection, profilePictureUrl: null }} />)
+    expect(fallback).toContain('src="/narrial-logo.png"')
   })
 })

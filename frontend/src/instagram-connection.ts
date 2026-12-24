@@ -5,6 +5,7 @@ export type InstagramConnection = {
   state: string
   externalAccountId: string
   username: string | null
+  profilePictureUrl?: string | null
   grantedScopes: readonly string[]
   expiresAt: string | null
   requiresReauthorization: boolean

@@ -1,4 +1,4 @@
-import { createCipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
 export type EncryptedToken = Readonly<{
   ciphertext: string
@@ -19,4 +19,13 @@ export function encryptAccessToken(accessToken: string, key: Uint8Array): Encryp
     authenticationTag: cipher.getAuthTag().toString('base64'),
     keyVersion: 1,
   }
+}
+
+export function decryptAccessToken(token: EncryptedToken, key: Uint8Array): string {
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(token.initializationVector, 'base64'), { authTagLength: 16 })
+  decipher.setAuthTag(Buffer.from(token.authenticationTag, 'base64'))
+  return Buffer.concat([
+    decipher.update(Buffer.from(token.ciphertext, 'base64')),
+    decipher.final(),
+  ]).toString('utf8')
 }

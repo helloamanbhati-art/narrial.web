@@ -14,6 +14,27 @@ const config = parseMetaConfig({
 const allRequiredScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages']
 
 describe('Meta OAuth client', () => {
+  it('fetches the connected Instagram account picture with a server-side bearer token', async () => {
+    const avatar = 'https://scontent.cdninstagram.com/avatar.jpg?oe=1234'
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ profile_picture_url: avatar }))
+    const client = createMetaClient(config, fetcher)
+
+    await expect(client.getProfilePictureUrl('17841400000000000', 'system-user-token')).resolves.toBe(avatar)
+    const [url, init] = fetcher.mock.calls[0]
+    expect(String(url)).toBe('https://graph.facebook.com/v27.0/17841400000000000?fields=profile_picture_url')
+    expect(init.headers).toEqual({ Authorization: 'Bearer system-user-token' })
+  })
+
+  it.each([
+    undefined,
+    'http://scontent.cdninstagram.com/avatar.jpg',
+    'https://cdninstagram.com.example.org/avatar.jpg',
+    'https://scontent.cdninstagram.com/avatar.jpg?access_token=secret-token',
+  ])('ignores an unavailable or unsafe profile picture (%s)', async profilePictureUrl => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ profile_picture_url: profilePictureUrl }))
+    await expect(createMetaClient(config, fetcher).getProfilePictureUrl('17841400000000000', 'system-user-token')).resolves.toBeNull()
+  })
+
   it('exchanges a Unified Login code, validates the assigned account, and inspects the system-user token', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(json({ access_token: 'system-user-token' }))

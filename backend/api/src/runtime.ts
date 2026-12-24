@@ -29,11 +29,12 @@ export function createApiRuntime(environment: NodeJS.ProcessEnv = process.env) {
   const authorizer = createWorkspaceAuthorizer(createPostgresWorkspaceAccessStore(pool))
   const transactionStore = createPostgresOauthTransactionStore(pool)
   const connectionStore = createPostgresInstagramConnectionStore(pool)
+  const metaClient = createMetaClient(metaConfig)
   const instagramAuthorization = createInstagramAuthorizationService({ config: metaConfig, authorizer, transactionStore })
   const instagramCallback = createInstagramCallbackService({
-    config: metaConfig, authorizer, transactionStore, connectionStore, metaClient: createMetaClient(metaConfig),
+    config: metaConfig, authorizer, transactionStore, connectionStore, metaClient,
   })
-  const instagramStatus = createInstagramStatusService(authorizer, connectionStore)
+  const instagramStatus = createInstagramStatusService(authorizer, connectionStore, metaConfig.tokenEncryptionKey, metaClient.getProfilePictureUrl)
   const currentWorkspace = createCurrentWorkspaceService(createPostgresCurrentWorkspaceStore(pool))
   const dependencies = { identityResolver, instagramAuthorization, instagramCallback, instagramStatus, currentWorkspace, corsAllowedOrigins }
   const server = createApiServer(dependencies)
