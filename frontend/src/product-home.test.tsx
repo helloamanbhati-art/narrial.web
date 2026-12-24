@@ -58,6 +58,7 @@ describe('Narrial product home', () => {
 
     expect(markup).toContain('aria-label="Narrial workspace, Instagram @narrialai"')
     expect(markup).toContain(`src="${connection.profilePictureUrl}"`)
+    expect(markup).toContain('class="dash-workspace-platform" aria-hidden="true"><img src="/instagram-logo.png"')
     expect(markup).not.toContain('/narrial-logo.png')
     const fallback = renderToStaticMarkup(<WorkspaceRail connection={{ ...connection, profilePictureUrl: null }} />)
     expect(fallback).toContain('src="/narrial-logo.png"')

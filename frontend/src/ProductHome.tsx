@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { BarChart3, Camera, Check, ChevronDown, Home, PanelLeftClose, Plus, UsersRound, Zap } from 'lucide-react'
+import { BarChart3, Check, ChevronDown, Home, PanelLeftClose, Plus, UsersRound, Zap } from 'lucide-react'
 import { bootstrapWorkspace, getCurrentWorkspace, getInstagramConnection, startInstagramConnection, type InstagramConnection, type Workspace } from './instagram-connection'
 import { clearInstagramConnectionIntent, hasInstagramConnectionIntent } from './connection-intent'
 
@@ -31,7 +31,9 @@ export function WorkspaceRail({ connection }: { connection: InstagramConnection 
       {profilePicture
         ? <img src={profilePicture} alt="" referrerPolicy="no-referrer" onError={() => setFailedPictureUrl(profilePicture)} />
         : <img src="/narrial-logo.png" alt="" />}
-      <i aria-hidden="true"><Camera /></i>
+      <span className="dash-workspace-platform" aria-hidden="true">
+        <img src="/instagram-logo.png" alt="" />
+      </span>
     </button>
     <button className="dash-rail-add" type="button" aria-label="Add workspace"><Plus /></button>
     <button className="dash-help-orb" type="button" aria-label="Open navigation"><span /></button>
