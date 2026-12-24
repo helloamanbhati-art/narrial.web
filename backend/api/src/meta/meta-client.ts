@@ -46,9 +46,8 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
       exchangeUrl.searchParams.set('client_id', config.appId)
       exchangeUrl.searchParams.set('client_secret', config.appSecret)
       exchangeUrl.searchParams.set('code', code)
-      // Unified Login's code exchange contract contains only the Meta app ID,
-      // corresponding app secret, and authorization code.
-      // Source: https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started#exchange-code
+      // Manual Facebook Login requires the same callback URL used in the authorization request.
+      exchangeUrl.searchParams.set('redirect_uri', config.redirectUri)
       const tokenResponse = await requestJson(fetcher, exchangeUrl, { method: 'GET' }, 'code_exchange')
       const accessToken = requiredString(tokenResponse, 'access_token', 'code_exchange')
       const expiresIn = optionalPositiveInteger(tokenResponse, 'expires_in')
