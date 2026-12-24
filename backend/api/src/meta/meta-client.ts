@@ -33,7 +33,14 @@ export class MetaProviderError extends Error {
   }
 }
 
-const requiredScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages'] as const
+const requiredScopes = [
+  'instagram_basic',
+  'instagram_manage_comments',
+  'instagram_manage_messages',
+  'instagram_content_publish',
+] as const
+
+const advertisingScope = /(?:^|_)ads(?:_|$)/
 
 export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fetch) {
   return {
@@ -76,8 +83,9 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
         throw new MetaProviderError({ stage: 'token_inspection' })
       }
       const grantedScopes = parseGrantedScopes(inspectionData)
-      for (const required of requiredScopes) {
-        if (!grantedScopes.includes(required)) throw new MetaProviderError({ stage: 'token_inspection' })
+      if (grantedScopes.some(scope => advertisingScope.test(scope)) ||
+          requiredScopes.some(scope => !grantedScopes.includes(scope))) {
+        throw new MetaProviderError({ stage: 'token_inspection' })
       }
 
       return {

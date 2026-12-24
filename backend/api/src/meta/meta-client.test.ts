@@ -11,7 +11,12 @@ const config = parseMetaConfig({
   META_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
 })
 
-const allRequiredScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages']
+const allRequiredScopes = [
+  'instagram_basic',
+  'instagram_manage_comments',
+  'instagram_manage_messages',
+  'instagram_content_publish',
+]
 
 describe('Meta OAuth client', () => {
   it('fetches the connected Instagram account picture with a server-side bearer token', async () => {
@@ -80,11 +85,11 @@ describe('Meta OAuth client', () => {
       .resolves.toMatchObject({ grantedScopes: allRequiredScopes })
   })
 
-  it('fails closed when the DM permission is missing', async () => {
+  it.each(['instagram_manage_messages', 'instagram_content_publish'])('rejects a token missing %s', async missingScope => {
     const fetcher = successfulFetcher({
       app_id: config.appId,
       is_valid: true,
-      scopes: ['instagram_basic', 'instagram_manage_comments'],
+      scopes: allRequiredScopes.filter(scope => scope !== missingScope),
     })
 
     await expect(createMetaClient(config, fetcher).completeAuthorization('valid-code'))
@@ -92,6 +97,18 @@ describe('Meta OAuth client', () => {
         message: 'Meta rejected the authorization request',
         diagnostics: { stage: 'token_inspection' },
       })
+  })
+
+  it.each(['ads_management', 'ads_read', 'instagram_branded_content_ads_brand'])('rejects advertising access via %s', async advertisingScope => {
+    const fetcher = successfulFetcher({
+      app_id: config.appId,
+      is_valid: true,
+      scopes: allRequiredScopes,
+      granular_scopes: [{ scope: advertisingScope, target_ids: ['ad-account'] }],
+    })
+
+    await expect(createMetaClient(config, fetcher).completeAuthorization('valid-code'))
+      .rejects.toMatchObject({ diagnostics: { stage: 'token_inspection' } })
   })
 
   it('fails closed when Meta returns more than one Instagram account', async () => {

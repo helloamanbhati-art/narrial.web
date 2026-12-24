@@ -41,7 +41,7 @@ VITE_CLERK_PUBLISHABLE_KEY=
 CLERK_AUTHORIZED_PARTIES=https://narrial.in
 CORS_ALLOWED_ORIGINS=https://narrial.in
 META_APP_ID=
-META_LOGIN_CONFIG_ID=2250165855922031
+META_LOGIN_CONFIG_ID=
 META_APP_SECRET=
 META_INSTAGRAM_REDIRECT_URI=https://api-dev.narrial.in/api/integrations/instagram/callback
 META_WEBHOOK_VERIFY_TOKEN=
@@ -122,8 +122,22 @@ Register that exact value in the Meta app's valid OAuth redirect URIs. Set
 `NARRIAL_WEB_APP_URL`, `CLERK_AUTHORIZED_PARTIES`, and `CORS_ALLOWED_ORIGINS` to
 the exact deployed frontend origin.
 
-New Meta apps use Instagram API with Unified Login. Narrial defaults to its
-production configuration ID; create another configuration from the Instagram
-use case's guided setup and set `META_LOGIN_CONFIG_ID` to
-its configuration ID. Narrial uses the resulting system-user access token on
-`graph.facebook.com` and requires exactly one Instagram account per connection.
+1. In the Meta App Dashboard, open **App settings → Basic** and copy the App ID
+   and App Secret to `META_APP_ID` and `META_APP_SECRET` in the API environment.
+2. Open **Use cases → Instagram API → Customize → API setup with Unified login → Configure your app**.
+   Create or select an Instagram-compatible configuration. In its preview,
+   confirm that it requests only the Instagram account asset and these permissions:
+   `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`,
+   and `instagram_content_publish`. Remove `ads_read`, `ads_management`, and the
+   ad account asset from the default configuration. To edit the assets, open
+   **Facebook Login for Business → Configurations**, edit the configuration,
+   and select only **Instagram accounts**.
+3. Use the configuration, save the same HTTPS callback URL shown above, and set
+   `META_LOGIN_CONFIG_ID` to the configuration ID shown in the dashboard or as
+   `config_id` in its generated Login URL.
+
+Narrial uses the resulting system-user access token on `graph.facebook.com`.
+Select one Instagram professional account per connection. Preview the Meta
+consent flow with a test account before inviting customers.
+
+[Meta's Unified Login setup guide](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started)

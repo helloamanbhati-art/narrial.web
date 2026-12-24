@@ -12,14 +12,13 @@ export type MetaConfig = Readonly<{
 }>
 
 const defaultAuthorizationEndpoint = 'https://www.facebook.com/dialog/oauth'
-const defaultLoginConfigId = '2250165855922031'
 
 export function parseMetaConfig(environment: Readonly<Record<string, string | undefined>>): MetaConfig {
   const appId = environment.META_APP_ID?.trim() ?? ''
   if (!/^\d{5,30}$/.test(appId)) throw new Error('META_APP_ID must be a numeric Meta application ID')
 
-  const loginConfigId = environment.META_LOGIN_CONFIG_ID?.trim() || defaultLoginConfigId
-  if (!/^\d{5,30}$/.test(loginConfigId)) throw new Error('META_LOGIN_CONFIG_ID must be a numeric Facebook Login for Business configuration ID')
+  const loginConfigId = environment.META_LOGIN_CONFIG_ID?.trim() ?? ''
+  if (!/^\d{5,30}$/.test(loginConfigId)) throw new Error('META_LOGIN_CONFIG_ID must be the numeric ID of the Instagram Unified Login configuration')
 
   const appSecret = environment.META_APP_SECRET?.trim() ?? ''
   if (!appSecret) throw new Error('META_APP_SECRET is missing')

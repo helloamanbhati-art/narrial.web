@@ -43,6 +43,8 @@ export function createInstagramAuthorizationService(input: Readonly<{
       })
 
       const url = new URL(input.config.authorizationEndpoint)
+      // The Meta configuration sets the consent permissions and assets.
+      url.search = ''
       url.searchParams.set('client_id', input.config.appId)
       url.searchParams.set('config_id', input.config.loginConfigId)
       url.searchParams.set('redirect_uri', input.config.redirectUri)

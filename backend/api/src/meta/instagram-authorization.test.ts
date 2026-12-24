@@ -47,6 +47,7 @@ describe('Instagram authorization service', () => {
     expect(url.searchParams.get('client_id')).toBe(config.appId)
     expect(url.searchParams.get('config_id')).toBe(config.loginConfigId)
     expect(url.searchParams.get('redirect_uri')).toBe(config.redirectUri)
+    expect(url.searchParams.get('response_type')).toBe('code')
     expect(url.searchParams.get('scope')).toBeNull()
     expect(url.searchParams.get('override_default_response_type')).toBe('true')
     expect(url.searchParams.get('display')).toBe('popup')

@@ -24,4 +24,5 @@ Eligible comments appear once in the correct workspace; invalid webhook requests
 ## Decisions
 
 - Use Instagram API with Unified Login for new Meta apps.
+- Configure profile and media access, comments, messages, and content publishing. Exclude ad permissions and the ad account asset.
 - Require exactly one Instagram account per MVP connection.
