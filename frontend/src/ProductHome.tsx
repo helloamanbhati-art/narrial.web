@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { BarChart3, Check, ChevronDown, Home, PanelLeftClose, Plus, UsersRound, Zap } from 'lucide-react'
-import { bootstrapWorkspace, getCurrentWorkspace, getInstagramConnection, startInstagramConnection, type InstagramConnection, type Workspace } from './instagram-connection'
+import { bootstrapWorkspace, disconnectInstagramConnection, getCurrentWorkspace, getInstagramConnection, startInstagramConnection, type InstagramConnection, type Workspace } from './instagram-connection'
+import { InstagramConnectionCard, type ConnectionState } from './InstagramConnectionCard'
 import { clearInstagramConnectionIntent, hasInstagramConnectionIntent } from './connection-intent'
 
 const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
@@ -50,14 +51,8 @@ function EmptyPerformance() {
   return <section className="dash-performance" id="performance"><header className="dash-section-head"><div><h2>Performance</h2><span>No activity yet</span></div></header><div className="dash-performance-card"><div className="dash-metric-row">{metrics.map(label => <article key={label}><small>{label}</small><strong>0</strong><svg className="dash-sparkline" viewBox="0 0 220 38" role="img" aria-label={`${label} trend: no activity`}><path d="M0 31H220" /></svg></article>)}</div></div></section>
 }
 
-function HomeScreen({ range, setRange, workspace, connection, connectionState, error, onConnect }: { range: Range; setRange: (range: Range) => void; workspace: Workspace | null; connection: InstagramConnection | null; connectionState: 'loading' | 'ready' | 'connecting'; error: string | null; onConnect: () => void }) {
-  const connected = connection?.state === 'ACTIVE' && !connection.requiresReauthorization
-  const connectionDescription = connected
-    ? 'Narrial can securely access this professional account.'
-    : error ?? (connectionState === 'loading'
-      ? 'Checking your account…'
-      : workspace ? 'Allow profile and media access, comment and message management, and content publishing. Advertising access is not requested.' : 'No workspace is assigned to this account.')
-  return <><header className="dash-topbar"><div><span>Home</span></div><button className="dash-primary" type="button"><Plus />New automation</button></header><div className="dash-content"><section className="dash-welcome"><div><p>Welcome,</p><h1>No activity yet</h1></div><div className="dash-ranges" aria-label="Analytics date range">{ranges.map(item => <button type="button" aria-pressed={range === item} onClick={() => setRange(item)} key={item}>{item}</button>)}</div></section><section className="dash-onboarding instagram-connect" aria-live="polite"><span className="dash-progress">{connected ? '1/5' : '0/5'}</span><span><strong>{connected ? `Instagram @${connection.username ?? connection.externalAccountId} connected` : 'Connect Instagram'}</strong><small>{connectionDescription}</small></span>{workspace?.role === 'OWNER' && !connected && <button className="dash-primary" type="button" disabled={connectionState !== 'ready'} onClick={onConnect}>{connectionState === 'connecting' ? 'Opening Instagram…' : connection?.requiresReauthorization ? 'Reconnect' : 'Connect Instagram'}</button>}</section><section className="dash-insights" aria-label="Dashboard insights"><article><strong>0 min</strong><p>Time saved will appear after your first reply</p></article><article><strong>Not enough data</strong><p>Posting insights will appear after activity</p></article><article><strong>No link clicks yet</strong><p>Tracked link clicks will appear here</p></article></section><section className="dash-latest"><header className="dash-section-head"><div><h2>Latest automations</h2><span>newest first</span></div></header><div className="auto-empty"><strong>No automations yet</strong><p>Create your first automation to start replying to customers.</p></div></section><EmptyPerformance /></div></>
+function HomeScreen({ range, setRange, workspace, connection, connectionState, error, onConnect, onDisconnect }: { range: Range; setRange: (range: Range) => void; workspace: Workspace | null; connection: InstagramConnection | null; connectionState: ConnectionState; error: string | null; onConnect: () => void; onDisconnect: () => void }) {
+  return <><header className="dash-topbar"><div><span>Home</span></div><button className="dash-primary" type="button"><Plus />New automation</button></header><div className="dash-content"><section className="dash-welcome"><div><p>Welcome,</p><h1>No activity yet</h1></div><div className="dash-ranges" aria-label="Analytics date range">{ranges.map(item => <button type="button" aria-pressed={range === item} onClick={() => setRange(item)} key={item}>{item}</button>)}</div></section><InstagramConnectionCard workspace={workspace} connection={connection} state={connectionState} error={error} onConnect={onConnect} onDisconnect={onDisconnect} /><section className="dash-insights" aria-label="Dashboard insights"><article><strong>0 min</strong><p>Time saved will appear after your first reply</p></article><article><strong>Not enough data</strong><p>Posting insights will appear after activity</p></article><article><strong>No link clicks yet</strong><p>Tracked link clicks will appear here</p></article></section><section className="dash-latest"><header className="dash-section-head"><div><h2>Latest automations</h2><span>newest first</span></div></header><div className="auto-empty"><strong>No automations yet</strong><p>Create your first automation to start replying to customers.</p></div></section><EmptyPerformance /></div></>
 }
 
 function AutomationsScreen() {
@@ -79,7 +74,7 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
   const [page, setPage] = useState<WorkspacePage>(initialPage)
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [connection, setConnection] = useState<InstagramConnection | null>(null)
-  const [connectionState, setConnectionState] = useState<'loading' | 'ready' | 'connecting'>('loading')
+  const [connectionState, setConnectionState] = useState<ConnectionState>('loading')
   const [error, setError] = useState<string | null>(initialError)
   const resumedInstagramIntent = useRef(false)
 
@@ -106,7 +101,7 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
   }, [connection, connectionState, workspace])
 
   async function connectInstagram() {
-    if (!workspace) return
+    if (workspace?.role !== 'OWNER' || connectionState !== 'ready') return
     setError(null)
     setConnectionState('connecting')
     try { window.location.assign(await startInstagramConnection(workspace.id, getToken)) }
@@ -116,5 +111,20 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
     }
   }
 
-  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}`} aria-label="Narrial workspace"><WorkspaceRail connection={connection} /><Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} onPageChange={setPage} /><main className="dash-main"><button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>{page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error} onConnect={connectInstagram} /> : page === 'automations' ? <AutomationsScreen /> : <StatsScreen />}</main></div>
+  async function disconnectInstagram() {
+    if (workspace?.role !== 'OWNER' || !connection || connectionState !== 'ready') return
+    setError(null)
+    setConnectionState('disconnecting')
+    try {
+      await disconnectInstagramConnection(workspace.id, getToken)
+      clearInstagramConnectionIntent()
+      setConnection(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to disconnect Instagram.')
+    } finally {
+      setConnectionState('ready')
+    }
+  }
+
+  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}`} aria-label="Narrial workspace"><WorkspaceRail connection={connection} /><Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} onPageChange={setPage} /><main className="dash-main"><button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>{page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : page === 'automations' ? <AutomationsScreen /> : <StatsScreen />}</main></div>
 }

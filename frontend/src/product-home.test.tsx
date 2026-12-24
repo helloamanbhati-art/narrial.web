@@ -1,8 +1,25 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ProductHome, WorkspaceRail } from './ProductHome'
+import { InstagramConnectionCard } from './InstagramConnectionCard'
 
 describe('Narrial product home', () => {
+  it('shows Disconnect to the owner and restores Connect Instagram after removal', () => {
+    const workspace = { id: 'workspace', name: 'Narrial', role: 'OWNER' } as const
+    const connection = {
+      state: 'ACTIVE', externalAccountId: '17841400000000000', username: 'narrialai',
+      grantedScopes: ['instagram_basic'], expiresAt: null, requiresReauthorization: false,
+    }
+    const props = { workspace, connection, state: 'ready', error: null, onConnect() {}, onDisconnect() {} } as const
+    expect(renderToStaticMarkup(<InstagramConnectionCard {...props} />)).toContain('>Disconnect</button>')
+    expect(renderToStaticMarkup(<InstagramConnectionCard {...props} workspace={{ ...workspace, role: 'OPERATOR' }} />))
+      .not.toContain('>Disconnect</button>')
+    expect(renderToStaticMarkup(<InstagramConnectionCard {...props} connection={null} />))
+      .toContain('>Connect Instagram</button>')
+    expect(renderToStaticMarkup(<InstagramConnectionCard {...props} error="Unable to disconnect Instagram." />))
+      .toContain('role="alert">Unable to disconnect Instagram.')
+  })
+
   it('renders an empty dashboard without fabricated activity', () => {
     const markup = renderToStaticMarkup(<ProductHome />)
 

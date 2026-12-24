@@ -116,6 +116,21 @@ export function createApiRequestHandler(dependencies?: ApiDependencies) {
       return
     }
 
+    const disconnectMatch = request.url?.match(/^\/api\/workspaces\/([0-9a-f-]{36})\/integrations\/instagram\/disconnect$/i)
+    if (request.method === 'POST' && disconnectMatch) {
+      if (!dependencies?.instagramStatus) return sendError(response, 503, 'SERVICE_NOT_CONFIGURED', 'Instagram connection is unavailable', requestId)
+      try {
+        const identity = await dependencies.identityResolver.resolve(request)
+        await dependencies.instagramStatus.disconnect(identity, disconnectMatch[1], requestId)
+        response.writeHead(200)
+        response.end(JSON.stringify({ data: null }))
+      } catch (error) {
+        const status = getSafeStatus(error)
+        sendError(response, status, getSafeCode(error), status === 500 ? 'Unable to disconnect Instagram' : getSafeMessage(error), requestId)
+      }
+      return
+    }
+
     const statusMatch = request.url?.match(/^\/api\/workspaces\/([0-9a-f-]{36})\/integrations\/instagram$/i)
     if (request.method === 'GET' && statusMatch) {
       if (!dependencies?.instagramStatus) return sendError(response, 503, 'SERVICE_NOT_CONFIGURED', 'Instagram connection is unavailable', requestId)

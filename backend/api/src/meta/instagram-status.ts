@@ -9,6 +9,11 @@ export function createInstagramStatusService(
   getProfilePictureUrl: (accountId: string, accessToken: string) => Promise<string | null>,
 ) {
   return {
+    async disconnect(identity: AuthenticatedIdentity | null, workspaceId: string, correlationId: string) {
+      const context = await authorizer.authorize(identity, workspaceId, 'CONNECTION_MANAGE')
+      await store.disconnect({ workspaceId: context.workspaceId, clerkUserId: context.clerkUserId, correlationId })
+    },
+
     async get(identity: AuthenticatedIdentity | null, workspaceId: string) {
       const context = await authorizer.authorize(identity, workspaceId, 'CONNECTION_READ')
       const connection = await store.get(context.workspaceId)

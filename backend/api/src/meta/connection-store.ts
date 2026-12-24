@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg'
 import type { EncryptedToken } from './token-encryption.js'
 
 export type SaveInstagramConnection = Readonly<{
+  authorizationId: string
   workspaceId: string
   clerkUserId: string
   externalAccountId: string
@@ -24,6 +25,7 @@ export type InstagramConnectionStatus = Readonly<{
 
 export interface InstagramConnectionStore {
   save(input: SaveInstagramConnection): Promise<void>
+  disconnect(input: Pick<SaveInstagramConnection, 'workspaceId' | 'clerkUserId' | 'correlationId'>): Promise<void>
   get(workspaceId: string): Promise<{
     status: InstagramConnectionStatus
     encryptedToken: EncryptedToken | null
@@ -41,6 +43,15 @@ export function createPostgresInstagramConnectionStore(pool: Pool): InstagramCon
       const client = await pool.connect()
       try {
         await client.query('begin')
+        // Lock the consumed authorization before updating the connection.
+        // Disconnect deletes these rows before touching the connection.
+        const authorization = await client.query(
+          `select id from instagram_oauth_transactions
+            where id = $1::uuid and workspace_id = $2::uuid and clerk_user_id = $3 and used_at is not null
+            for update`,
+          [input.authorizationId, input.workspaceId, input.clerkUserId],
+        )
+        if (!authorization.rows.length) throw new Error('Instagram authorization was canceled')
         await assertAccountAvailable(client, input.externalAccountId, input.workspaceId)
         const existing = await client.query<{ id: string }>(
           `select id::text from channel_connections where workspace_id = $1::uuid and provider = 'INSTAGRAM' for update`,
@@ -91,6 +102,39 @@ export function createPostgresInstagramConnectionStore(pool: Pool): InstagramCon
         client.release()
       }
     },
+    async disconnect({ workspaceId, clerkUserId, correlationId }) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        await client.query(
+          'delete from instagram_oauth_transactions where workspace_id = $1::uuid',
+          [workspaceId],
+        )
+        const { rows: [connection] } = await client.query<{ id: string }>(
+          `update channel_connections
+              set state = 'DISCONNECTED', granted_scopes = '{}', expires_at = null,
+                  encrypted_token_reference = null, updated_at = now(), version = version + 1
+            where workspace_id = $1::uuid and provider = 'INSTAGRAM' and state <> 'DISCONNECTED'
+          returning id::text`,
+          [workspaceId],
+        )
+        if (connection) {
+          await client.query('delete from instagram_connection_credentials where connection_id = $1::uuid', [connection.id])
+          await client.query(
+            `insert into audit_events
+              (workspace_id, actor_clerk_user_id, action, target_type, target_id, after_metadata, correlation_id)
+             values ($1::uuid, $2, 'instagram.connection.disconnected', 'channel_connection', $3, $4::jsonb, $5)`,
+            [workspaceId, clerkUserId, connection.id, JSON.stringify({ provider: 'INSTAGRAM', state: 'DISCONNECTED' }), correlationId],
+          )
+        }
+        await client.query('commit')
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
     async get(workspaceId) {
       const result = await pool.query<{
         state: string
@@ -109,6 +153,7 @@ export function createPostgresInstagramConnectionStore(pool: Pool): InstagramCon
            from channel_connections connection
            left join instagram_connection_credentials credentials on credentials.connection_id = connection.id
           where connection.workspace_id = $1::uuid and connection.provider = 'INSTAGRAM'
+            and connection.state <> 'DISCONNECTED'
           limit 1`,
         [workspaceId],
       )

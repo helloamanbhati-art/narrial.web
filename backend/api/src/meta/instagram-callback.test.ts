@@ -21,11 +21,12 @@ function setup() {
   const state = 's'.repeat(43)
   const expectedHash = createHash('sha256').update(state).digest('hex')
   const consume = vi.fn(async (hash: string) => hash === expectedHash
-    ? { workspaceId, clerkUserId: 'owner' } : null)
+    ? { id: '76b1abea-3be6-4866-9406-2b041dc70608', workspaceId, clerkUserId: 'owner' } : null)
   const saved: SaveInstagramConnection[] = []
   const transactionStore: OauthTransactionStore = { async create() {}, consume }
   const connectionStore: InstagramConnectionStore = {
     async save(input) { saved.push(input) },
+    async disconnect() {},
     async get() { return null },
   }
   const service = createInstagramCallbackService({

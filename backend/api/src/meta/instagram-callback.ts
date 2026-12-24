@@ -46,6 +46,7 @@ export function createInstagramCallbackService(input: Readonly<{
       const account = await input.metaClient.completeAuthorization(params.code)
       const encryptedToken = encryptAccessToken(account.accessToken, input.config.tokenEncryptionKey)
       await input.connectionStore.save({
+        authorizationId: transaction.id,
         workspaceId: transaction.workspaceId,
         clerkUserId: transaction.clerkUserId,
         externalAccountId: account.externalAccountId,

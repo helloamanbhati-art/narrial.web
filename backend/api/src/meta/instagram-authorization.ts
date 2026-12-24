@@ -12,7 +12,7 @@ export type OauthTransaction = Readonly<{
 
 export interface OauthTransactionStore {
   create(transaction: OauthTransaction): Promise<void>
-  consume(stateHash: string): Promise<Readonly<{ workspaceId: string; clerkUserId: string }> | null>
+  consume(stateHash: string): Promise<Readonly<{ id: string; workspaceId: string; clerkUserId: string }> | null>
 }
 
 export type InstagramAuthorizationResult = Readonly<{

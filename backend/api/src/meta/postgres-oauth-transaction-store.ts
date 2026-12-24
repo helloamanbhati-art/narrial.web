@@ -15,17 +15,17 @@ export function createPostgresOauthTransactionStore(client: QueryClient): OauthT
       )
     },
     async consume(stateHash) {
-      const result = await client.query<{ workspace_id: string; clerk_user_id: string }>(
+      const result = await client.query<{ id: string; workspace_id: string; clerk_user_id: string }>(
         `update instagram_oauth_transactions
             set used_at = now()
           where state_hash = $1::text
             and used_at is null
             and expires_at > now()
-        returning workspace_id::text, clerk_user_id`,
+        returning id::text, workspace_id::text, clerk_user_id`,
         [stateHash],
       )
       const row = result.rows[0]
-      return row ? { workspaceId: row.workspace_id, clerkUserId: row.clerk_user_id } : null
+      return row ? { id: row.id, workspaceId: row.workspace_id, clerkUserId: row.clerk_user_id } : null
     },
   }
 }

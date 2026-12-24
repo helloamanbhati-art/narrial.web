@@ -19,7 +19,7 @@ function setup() {
     requiresReauthorization: false,
   }
   const encryptedToken = encryptAccessToken(accessToken, key)
-  const store = { save: vi.fn(), get: vi.fn().mockResolvedValue({ status, encryptedToken }) }
+  const store = { save: vi.fn(), disconnect: vi.fn(), get: vi.fn().mockResolvedValue({ status, encryptedToken }) }
   const authorizer = createWorkspaceAuthorizer({
     async findAccess(requestedWorkspaceId, clerkUserId) {
       return requestedWorkspaceId === workspaceId && clerkUserId === identity.clerkUserId

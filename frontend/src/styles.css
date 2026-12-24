@@ -731,6 +731,25 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.dash-sidebar::-webkit-scrollbar
 .login-provider:focus-visible,.login-close:focus-visible{outline-color:rgba(255,255,255,.58)}
 .login-provider .login-provider-icon{width:23px;height:23px;color:#fff}
 .login-security{display:flex;align-items:center;justify-content:center;gap:7px}.login-security:before{content:none}.login-security-icon{width:14px;height:14px;flex:0 0 auto;color:currentColor}
-.instagram-connect>span:nth-child(2){min-width:0}.instagram-connect>.dash-primary{margin-left:auto;flex:0 0 auto}.instagram-connect>.dash-primary:disabled{cursor:wait;opacity:.65}
+.instagram-connect {
+  height: auto;
+  min-height: 92px;
+  padding-block: 12px;
+  flex-wrap: wrap;
+}
+.instagram-connect > span:nth-child(2) { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.instagram-connect small { display: block; }
+.instagram-connect-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.instagram-connect-actions .dash-primary { width: auto; height: 40px; padding: 0 16px; font-size: 13px; }
+.instagram-disconnect {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+}
+.instagram-disconnect:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); }
+.instagram-connect-actions button:disabled { cursor: wait; opacity: .65; }
 .dash-workspace-logo.has-profile-picture{padding:0}
 .dash-workspace-logo.has-profile-picture>img{display:block;border-radius:50%;object-fit:cover}

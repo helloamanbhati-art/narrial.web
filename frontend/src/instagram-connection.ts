@@ -34,6 +34,9 @@ export const bootstrapWorkspace = (getToken: TokenProvider) =>
 export const getInstagramConnection = (workspaceId: string, getToken: TokenProvider) =>
   authenticatedRequest<InstagramConnection | null>(`/api/workspaces/${workspaceId}/integrations/instagram`, getToken)
 
+export const disconnectInstagramConnection = (workspaceId: string, getToken: TokenProvider) =>
+  authenticatedRequest<null>(`/api/workspaces/${workspaceId}/integrations/instagram/disconnect`, getToken, { method: 'POST' })
+
 export async function startInstagramConnection(workspaceId: string, getToken: TokenProvider) {
   const result = await authenticatedRequest<{ authorizationUrl: string }>(
     `/api/workspaces/${workspaceId}/integrations/instagram/authorize`, getToken, { method: 'POST' },
