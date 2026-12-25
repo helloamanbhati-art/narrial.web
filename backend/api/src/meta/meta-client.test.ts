@@ -19,6 +19,35 @@ const allRequiredScopes = [
 ]
 
 describe('Meta OAuth client', () => {
+  it('reads and sanitizes the connected business profile and recent content', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({
+      username: 'narrialai',
+      name: 'Narrial AI',
+      biography: 'AI for customer conversations.',
+      website: 'https://narrial.in',
+      profile_picture_url: 'https://scontent.cdninstagram.com/avatar.jpg',
+      followers_count: 12400,
+      follows_count: 81,
+      media_count: 220,
+      media: { data: [
+        { id: 'media-1', caption: 'A new launch', media_type: 'REEL', permalink: 'https://www.instagram.com/reel/abc/', timestamp: '2026-12-20T10:30:00+0000' },
+        { id: 'media-2', media_type: 'IMAGE', permalink: 'https://example.com/not-instagram' },
+      ] },
+    }))
+    const profile = await createMetaClient(config, fetcher).getBusinessProfile('17841400000000000', 'system-user-token')
+
+    expect(profile).toMatchObject({
+      username: 'narrialai', name: 'Narrial AI', followersCount: 12400, followsCount: 81, mediaCount: 220,
+      website: 'https://narrial.in/', profilePictureUrl: 'https://scontent.cdninstagram.com/avatar.jpg',
+    })
+    expect(profile.recentMedia).toHaveLength(2)
+    expect(profile.recentMedia[0]).toMatchObject({ id: 'media-1', mediaType: 'REEL', permalink: 'https://www.instagram.com/reel/abc/' })
+    expect(profile.recentMedia[1].permalink).toBeNull()
+    const [url, init] = fetcher.mock.calls[0]
+    expect(new URL(String(url)).searchParams.get('fields')).toContain('media.limit(25)')
+    expect(init.headers).toEqual({ Authorization: 'Bearer system-user-token' })
+  })
+
   it('fetches the connected Instagram account picture with a server-side bearer token', async () => {
     const avatar = 'https://scontent.cdninstagram.com/avatar.jpg?oe=1234'
     const fetcher = vi.fn().mockResolvedValueOnce(json({ profile_picture_url: avatar }))

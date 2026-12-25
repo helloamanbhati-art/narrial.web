@@ -11,6 +11,19 @@ export type InstagramConnection = {
   requiresReauthorization: boolean
 }
 
+export type InstagramBusinessProfile = {
+  username: string
+  name: string | null
+  biography: string | null
+  website: string | null
+  profilePictureUrl: string | null
+  followersCount: number
+  followsCount: number
+  mediaCount: number
+  contentSampleSize: number
+  analyzedAt: string
+}
+
 type TokenProvider = () => Promise<string | null>
 
 async function authenticatedRequest<T>(path: string, getToken: TokenProvider, init?: RequestInit): Promise<T> {
@@ -33,6 +46,9 @@ export const bootstrapWorkspace = (getToken: TokenProvider) =>
 
 export const getInstagramConnection = (workspaceId: string, getToken: TokenProvider) =>
   authenticatedRequest<InstagramConnection | null>(`/api/workspaces/${workspaceId}/integrations/instagram`, getToken)
+
+export const getInstagramBusinessProfile = (workspaceId: string, getToken: TokenProvider) =>
+  authenticatedRequest<InstagramBusinessProfile>(`/api/workspaces/${workspaceId}/integrations/instagram/profile`, getToken)
 
 export const disconnectInstagramConnection = (workspaceId: string, getToken: TokenProvider) =>
   authenticatedRequest<null>(`/api/workspaces/${workspaceId}/integrations/instagram/disconnect`, getToken, { method: 'POST' })

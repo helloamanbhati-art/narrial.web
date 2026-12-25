@@ -27,8 +27,14 @@ function setup() {
     },
   })
   const getProfilePictureUrl = vi.fn().mockResolvedValue(avatar)
-  const service = createInstagramStatusService(authorizer, store, key, getProfilePictureUrl)
-  return { service, status, encryptedToken, store, getProfilePictureUrl }
+  const businessProfile = {
+    username: 'narrialai', name: 'Narrial AI', biography: 'AI for customer conversations.', website: 'https://narrial.in/',
+    profilePictureUrl: avatar, followersCount: 12400, followsCount: 81, mediaCount: 220, recentMedia: [],
+    analyzedAt: '2026-12-25T00:00:00.000Z',
+  }
+  const getBusinessProfile = vi.fn().mockResolvedValue(businessProfile)
+  const service = createInstagramStatusService(authorizer, store, key, getProfilePictureUrl, getBusinessProfile)
+  return { service, status, encryptedToken, store, getProfilePictureUrl, getBusinessProfile, businessProfile }
 }
 
 describe('Instagram connection status with a profile picture', () => {
@@ -54,5 +60,23 @@ describe('Instagram connection status with a profile picture', () => {
     expect(store.get).not.toHaveBeenCalled()
     await expect(service.get(identity, workspaceId)).resolves.toEqual({ ...expired, profilePictureUrl: null })
     expect(getProfilePictureUrl).not.toHaveBeenCalled()
+  })
+
+  it('builds the account profile server-side with the encrypted connection token', async () => {
+    const { service, status, getBusinessProfile, businessProfile } = setup()
+
+    const { recentMedia, ...publicProfile } = businessProfile
+    await expect(service.profile(identity, workspaceId)).resolves.toEqual({ ...publicProfile, contentSampleSize: recentMedia.length })
+    expect(getBusinessProfile).toHaveBeenCalledWith(status.externalAccountId, accessToken)
+  })
+
+  it('requires a healthy active connection before building a profile', async () => {
+    const { service, status, encryptedToken, store, getBusinessProfile } = setup()
+    store.get.mockResolvedValueOnce({ status: { ...status, requiresReauthorization: true }, encryptedToken })
+
+    await expect(service.profile(identity, workspaceId)).rejects.toMatchObject({
+      code: 'INSTAGRAM_PROFILE_UNAVAILABLE', status: 409,
+    })
+    expect(getBusinessProfile).not.toHaveBeenCalled()
   })
 })

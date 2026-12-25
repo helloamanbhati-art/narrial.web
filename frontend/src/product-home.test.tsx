@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ProductHome, WorkspaceRail } from './ProductHome'
 import { InstagramConnectionCard } from './InstagramConnectionCard'
+import { InstagramProfileBuilder } from './InstagramProfileBuilder'
 
 describe('Narrial product home', () => {
   it('shows Disconnect to the owner and restores Connect Instagram after removal', () => {
@@ -79,5 +80,32 @@ describe('Narrial product home', () => {
     expect(markup).not.toContain('/narrial-logo.png')
     const fallback = renderToStaticMarkup(<WorkspaceRail connection={{ ...connection, profilePictureUrl: null }} />)
     expect(fallback).toContain('src="/narrial-logo.png"')
+  })
+
+  it('shows account learning as step two and exposes the completed real profile', () => {
+    const connection = {
+      state: 'ACTIVE', externalAccountId: '17841400000000000', username: 'narrialai',
+      grantedScopes: ['instagram_basic'], expiresAt: null, requiresReauthorization: false,
+    }
+    const loading = renderToStaticMarkup(
+      <InstagramProfileBuilder connection={connection} profile={null} state="loading" error={null} onRetry={() => {}} />,
+    )
+    expect(loading).toContain('2/5')
+    expect(loading).toContain('Narrial AI is learning @narrialai')
+    expect(loading).toContain('aria-busy="true"')
+
+    const profile = {
+      username: 'narrialai', name: 'Narrial AI', biography: 'AI for customer conversations.',
+      website: 'https://narrial.in/', profilePictureUrl: null, followersCount: 12400, followsCount: 81,
+      mediaCount: 220, contentSampleSize: 1,
+      analyzedAt: '2026-12-25T00:00:00.000Z',
+    }
+    const ready = renderToStaticMarkup(
+      <InstagramProfileBuilder connection={connection} profile={profile} state="ready" error={null} onRetry={() => {}} />,
+    )
+    expect(ready).toContain('Your @narrialai profile is ready')
+    expect(ready).toContain('AI for customer conversations.')
+    expect(ready).toContain('Content learned')
+    expect(ready).toContain('Visit connected website')
   })
 })

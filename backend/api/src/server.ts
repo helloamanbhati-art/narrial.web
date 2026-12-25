@@ -131,6 +131,21 @@ export function createApiRequestHandler(dependencies?: ApiDependencies) {
       return
     }
 
+    const profileMatch = request.url?.match(/^\/api\/workspaces\/([0-9a-f-]{36})\/integrations\/instagram\/profile$/i)
+    if (request.method === 'GET' && profileMatch) {
+      if (!dependencies?.instagramStatus) return sendError(response, 503, 'SERVICE_NOT_CONFIGURED', 'Instagram profile learning is unavailable', requestId)
+      try {
+        const identity = await dependencies.identityResolver.resolve(request)
+        const result = await dependencies.instagramStatus.profile(identity, profileMatch[1])
+        response.writeHead(200)
+        response.end(JSON.stringify({ data: result }))
+      } catch (error) {
+        const status = getSafeStatus(error)
+        sendError(response, status, getSafeCode(error), status === 500 ? 'Unable to build the Instagram profile' : getSafeMessage(error), requestId)
+      }
+      return
+    }
+
     const statusMatch = request.url?.match(/^\/api\/workspaces\/([0-9a-f-]{36})\/integrations\/instagram$/i)
     if (request.method === 'GET' && statusMatch) {
       if (!dependencies?.instagramStatus) return sendError(response, 503, 'SERVICE_NOT_CONFIGURED', 'Instagram connection is unavailable', requestId)

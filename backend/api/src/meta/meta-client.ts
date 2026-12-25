@@ -9,7 +9,26 @@ export type MetaAccount = Readonly<{
   expiresAt: Date | null
 }>
 
-export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture'
+export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture' | 'business_profile'
+
+export type InstagramBusinessProfile = Readonly<{
+  username: string
+  name: string | null
+  biography: string | null
+  website: string | null
+  profilePictureUrl: string | null
+  followersCount: number
+  followsCount: number
+  mediaCount: number
+  recentMedia: readonly Readonly<{
+    id: string
+    caption: string | null
+    mediaType: string
+    permalink: string | null
+    publishedAt: string | null
+  }>[]
+  analyzedAt: string
+}>
 
 export type MetaProviderDiagnostics = Readonly<{
   stage: MetaAuthorizationStage
@@ -107,7 +126,75 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
       }, 'profile_picture', 2_000)
       return profilePictureUrl(profile.profile_picture_url)
     },
+    async getBusinessProfile(accountId: string, accessToken: string): Promise<InstagramBusinessProfile> {
+      if (!/^\d{1,30}$/.test(accountId)) throw new MetaProviderError({ stage: 'business_profile' })
+
+      const url = new URL(accountId, config.graphEndpoint)
+      url.searchParams.set('fields', 'username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count,media.limit(25){id,caption,media_type,permalink,timestamp}')
+      const profile = await requestJson(fetcher, url, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }, 'business_profile')
+      const username = boundedString(profile.username, 255)
+      if (!username) throw new MetaProviderError({ stage: 'business_profile' })
+      const recentMedia = isRecord(profile.media) && Array.isArray(profile.media.data)
+        ? profile.media.data.flatMap((value) => parseRecentMedia(value))
+        : []
+
+      return {
+        username,
+        name: boundedString(profile.name, 255),
+        biography: boundedString(profile.biography, 2_200),
+        website: safePublicUrl(profile.website),
+        profilePictureUrl: profilePictureUrl(profile.profile_picture_url),
+        followersCount: nonnegativeInteger(profile.followers_count),
+        followsCount: nonnegativeInteger(profile.follows_count),
+        mediaCount: nonnegativeInteger(profile.media_count),
+        recentMedia,
+        analyzedAt: new Date().toISOString(),
+      }
+    },
   }
+}
+
+function parseRecentMedia(value: unknown): InstagramBusinessProfile['recentMedia'][number][] {
+  if (!isRecord(value)) return []
+  const id = boundedString(value.id, 255)
+  const mediaType = boundedString(value.media_type, 64)
+  if (!id || !mediaType) return []
+  return [{
+    id,
+    caption: boundedString(value.caption, 2_200),
+    mediaType,
+    permalink: safeInstagramUrl(value.permalink),
+    publishedAt: safeIsoDate(value.timestamp),
+  }]
+}
+
+function boundedString(value: unknown, maximumLength: number): string | null {
+  return typeof value === 'string' && value.length > 0 && value.length <= maximumLength ? value : null
+}
+
+function nonnegativeInteger(value: unknown): number {
+  return Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : 0
+}
+
+function safePublicUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const url = URL.parse(value)
+  return url && url.protocol === 'https:' && !url.username && !url.password ? url.href : null
+}
+
+function safeInstagramUrl(value: unknown): string | null {
+  const url = safePublicUrl(value)
+  if (!url) return null
+  const parsed = new URL(url)
+  return parsed.hostname === 'instagram.com' || parsed.hostname.endsWith('.instagram.com') ? parsed.href : null
+}
+
+function safeIsoDate(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 64) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
 function profilePictureUrl(value: unknown): string | null {
