@@ -21,6 +21,7 @@
     "start:worker": "npm run start --workspace @narrial/worker",
     "start:sales-worker": "npm run start:sales-worker --workspace @narrial/api",
     "build": "npm run build --workspaces --if-present",
+    "lint": "eslint frontend backend --max-warnings=0",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test:integration": "npm run test:integration --workspaces --if-present",
@@ -28,6 +29,8 @@
     "db:migrate": "drizzle-kit migrate --config backend/db/drizzle.config.ts"
   },
   "devDependencies": {
-    "drizzle-kit": "0.31.11"
+    "drizzle-kit": "0.31.11",
+    "eslint": "10.17.0",
+    "typescript-eslint": "8.77.0"
   }
 }
