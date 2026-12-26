@@ -15,7 +15,6 @@ const allRequiredScopes = [
   'instagram_basic',
   'instagram_manage_comments',
   'instagram_manage_messages',
-  'instagram_content_publish',
 ]
 
 describe('Meta OAuth client', () => {
@@ -114,7 +113,7 @@ describe('Meta OAuth client', () => {
       .resolves.toMatchObject({ grantedScopes: allRequiredScopes })
   })
 
-  it.each(['instagram_manage_messages', 'instagram_content_publish'])('rejects a token missing %s', async missingScope => {
+  it.each(['instagram_manage_comments', 'instagram_manage_messages'])('rejects a token missing %s', async missingScope => {
     const fetcher = successfulFetcher({
       app_id: config.appId,
       is_valid: true,
@@ -126,6 +125,17 @@ describe('Meta OAuth client', () => {
         message: 'Meta rejected the authorization request',
         diagnostics: { stage: 'token_inspection' },
       })
+  })
+
+  it('does not require unrelated content-publishing access', async () => {
+    const fetcher = successfulFetcher({
+      app_id: config.appId,
+      is_valid: true,
+      scopes: allRequiredScopes,
+    })
+
+    await expect(createMetaClient(config, fetcher).completeAuthorization('valid-code'))
+      .resolves.toMatchObject({ grantedScopes: allRequiredScopes })
   })
 
   it.each(['ads_management', 'ads_read', 'instagram_branded_content_ads_brand'])('rejects advertising access via %s', async advertisingScope => {

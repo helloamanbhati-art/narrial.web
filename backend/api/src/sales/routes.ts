@@ -12,6 +12,19 @@ import { decide } from './decision.js'
 import { loadSalesInput, queueSalesReply, salesScopes, validEditedReply } from './pipeline.js'
 import { decodeJson, readBody } from './webhook.js'
 
+const metricRanges = {
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000,
+  all: null,
+} as const
+
+function metricCutoff(value: string | null): { range: keyof typeof metricRanges; cutoff: Date | null } {
+  const range = value && Object.hasOwn(metricRanges, value) ? value as keyof typeof metricRanges : '7d'
+  const duration = metricRanges[range]
+  return { range, cutoff: duration === null ? null : new Date(Date.now() - duration) }
+}
+
 export function createSalesRoutes(options: {
   db: Database
   authorizer: WorkspaceAuthorizer
@@ -97,16 +110,47 @@ export function createSalesRoutes(options: {
       }
       if (path === 'summary') {
         await authorize('METRICS_READ')
-        const { rows: [summary] } = await db.query(`select
-          (select count(*)::int from sales_inquiries where workspace_id=$1 and state='SENT') as handled,
-          (select count(*)::int from reply_actions where workspace_id=$1 and state='SENT' and inquiry_id is not null
-            and final_text like '%https://%') as links,
+        const { range, cutoff } = metricCutoff(url.searchParams.get('range'))
+        const { rows: [summary] } = await db.query<{
+          handled: number; links: number; commentReplies: number; directMessages: number; newContacts: number
+          attention: number; missingKnowledge: number; aiCalls: number; aiTokens: number
+          pending: number; processing: number; failed: number; review: number
+        }>(`select
+          (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT'
+            and ($2::timestamptz is null or a.sent_at >= $2)) as handled,
+          (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null
+            and a.final_text like '%https://%' and ($2::timestamptz is null or a.sent_at >= $2)) as links,
+          (select count(*)::int from reply_actions a join sales_inquiries i
+            on (i.workspace_id,i.id)=(a.workspace_id,a.inquiry_id)
+            where a.workspace_id=$1 and a.state='SENT' and i.kind='COMMENT'
+            and ($2::timestamptz is null or a.sent_at >= $2)) as "commentReplies",
+          (select count(*)::int from reply_actions a join sales_inquiries i
+            on (i.workspace_id,i.id)=(a.workspace_id,a.inquiry_id)
+            where a.workspace_id=$1 and a.state='SENT' and i.kind='DM'
+            and ($2::timestamptz is null or a.sent_at >= $2)) as "directMessages",
+          (select count(*)::int from contacts where workspace_id=$1
+            and ($2::timestamptz is null or first_seen_at >= $2)) as "newContacts",
           (select count(*)::int from sales_conversations where workspace_id=$1 and state in ('MERCHANT_REVIEW_REQUIRED','DELIVERY_FAILED','HUMAN_HANDLING')) as attention,
           (select count(*)::int from sales_inquiries where workspace_id=$1 and state='REVIEW' and
-            decision->>'reason_code' in ('MISSING_POLICY','MISSING_VERIFIED_FACT','VARIANT_NOT_VERIFIED','CATALOG_FACTS_STALE')) as "missingKnowledge",
-          (select coalesce(sum(ai_calls),0)::int from sales_inquiries where workspace_id=$1) as "aiCalls",
-          (select coalesce(sum(ai_tokens),0)::int from sales_inquiries where workspace_id=$1) as "aiTokens"`, [workspace])
-        return { ...summary, readiness: await readiness(workspace) }
+            decision->>'reason_code' in ('MISSING_POLICY','MISSING_VERIFIED_FACT','VARIANT_NOT_VERIFIED','CATALOG_FACTS_STALE')
+            and ($2::timestamptz is null or occurred_at >= $2)) as "missingKnowledge",
+          (select coalesce(sum(ai_calls),0)::int from sales_inquiries where workspace_id=$1
+            and ($2::timestamptz is null or occurred_at >= $2)) as "aiCalls",
+          (select coalesce(sum(ai_tokens),0)::int from sales_inquiries where workspace_id=$1
+            and ($2::timestamptz is null or occurred_at >= $2)) as "aiTokens",
+          (select count(*)::int from reply_actions where workspace_id=$1 and state in ('PENDING','RETRYABLE_FAILURE')) as pending,
+          (select count(*)::int from reply_actions where workspace_id=$1 and state='CLAIMED') as processing,
+          (select count(*)::int from reply_actions where workspace_id=$1 and state in ('PERMANENT_FAILURE','UNKNOWN')) as failed,
+          (select count(*)::int from sales_inquiries where workspace_id=$1 and state='REVIEW') as review`, [workspace, cutoff])
+        return {
+          ...summary,
+          range,
+          timeSavedMinutes: summary.commentReplies * 2 + summary.directMessages * 3,
+          timeSavedFormula: '2 minutes per successful comment reply + 3 minutes per successful direct message',
+          queue: { pending: summary.pending + summary.review, processing: summary.processing, failed: summary.failed },
+          lastUpdated: new Date().toISOString(),
+          readiness: await readiness(workspace),
+        }
       }
       if (path === 'conversations') {
         await authorize('INBOX_READ')

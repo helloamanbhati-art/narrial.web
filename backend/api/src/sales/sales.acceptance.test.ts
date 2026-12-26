@@ -194,7 +194,16 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     const detail = await json<{ messages: {state:string;delivery:string}[]; evidence: {name:string}[] }>(await api(`conversations/${thread.id}`))
     expect(detail.messages.map(message => message.delivery)).toEqual(['SENT','SENT'])
     expect(detail.evidence[0].name).toBe('Reef sandal')
-    expect(await json(await api('summary'))).toMatchObject({ handled: 2, links: 1 })
+    expect(await json(await api('summary?range=24h'))).toMatchObject({
+      handled: 2,
+      links: 1,
+      commentReplies: 1,
+      directMessages: 1,
+      newContacts: 1,
+      timeSavedMinutes: 5,
+      range: '24h',
+      queue: { pending: 0, processing: 0, failed: 0 },
+    })
     await json(await api(`catalog/${row.id}`, { ...product, price: 1350, version: row.version }))
     const preview = await json<SalesDecision>(await api('preview', { text: 'Price?', mediaId: media }))
     expect(preview.reply_text).toContain('₹1,350')

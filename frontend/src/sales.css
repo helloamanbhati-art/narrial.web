@@ -1,5 +1,4 @@
 .sales-panel { padding: clamp(1rem, 3vw, 2rem); max-width: 112rem; }
-.dash-workspace--sales .dash-queue, .dash-workspace--sales .dash-plan { display: none; }
 .sales-heading, .sales-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
 .sales-heading { justify-content: space-between; margin-bottom: 1rem; }
 .sales-panel h1, .sales-panel h2 { margin: 0; }
@@ -10,6 +9,9 @@
 .sales-panel button { cursor: pointer; }
 .sales-panel button:disabled { opacity: .55; cursor: default; }
 .sales-panel button[aria-pressed=true] { border-color: #5544ba; background: #efedff; }
+.sales-range { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.dash-queue--failed header i { background: #d44b5f; }
+.dash-queue--failed > div > span { background: #fbe9ec; color: #b52c43; }
 .sales-panel :focus-visible { outline: 2px solid #5544ba; outline-offset: 2px; }
 .sales-controls { border: 0; padding: 0; margin: 0; min-width: 0; }
 .sales-form, .sales-form label, .sales-actions > label { display: grid; gap: .4rem; }

@@ -5,7 +5,10 @@ import { salesApi, type SalesApi } from './sales-api'
 import './sales.css'
 
 type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfigured: boolean }
-type Summary = { handled: number; links: number; attention: number; missingKnowledge: number; aiCalls: number; aiTokens: number; readiness: Readiness }
+type MetricRange = '24h' | '7d' | '30d' | 'all'
+type Summary = { handled: number; links: number; commentReplies: number; directMessages: number; newContacts: number;
+  attention: number; missingKnowledge: number; aiCalls: number; aiTokens: number; timeSavedMinutes: number;
+  timeSavedFormula: string; range: MetricRange; lastUpdated: string; readiness: Readiness }
 type MerchantKnowledge = { business: BusinessSettings; policies: { kind: PolicyKind; text: string }[] }
 type Media = { id: string; caption: string | null; permalink: string | null; products: string[] }
 type Thread = { id: string; customer: string | null; product: string | null; state: string; paused: boolean }
@@ -81,16 +84,23 @@ export function SalesWorkspace({ page, workspace, getToken }: {
 }
 
 function Overview({ api, revision }: { api: SalesApi; revision: number }) {
-  const result = useSalesRead<Summary>(api, 'summary', revision)
-  return <Read result={result}>{data => <>
+  const [range, setRange] = useState<MetricRange>('7d')
+  const result = useSalesRead<Summary>(api, `summary?range=${range}`, revision)
+  const ranges: readonly [MetricRange, string][] = [['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']]
+  return <><div className="sales-range" aria-label="Analytics date range">{ranges.map(([value, text]) =>
+    <button type="button" aria-pressed={range === value} onClick={() => setRange(value)} key={value}>{text}</button>)}</div>
+    <Read result={result}>{data => <>
     <dl className="sales-summary">
-      {Object.entries({ 'Inquiries replied to': data.handled, 'Replies with links': data.links,
+      {Object.entries({ 'Successful replies': data.handled, 'Comment replies': data.commentReplies,
+        'Direct messages': data.directMessages, 'New contacts': data.newContacts, 'Replies with verified links': data.links,
         'Conversations needing attention': data.attention, 'Inquiries missing knowledge': data.missingKnowledge,
         'AI calls retained': data.aiCalls, 'AI tokens retained': data.aiTokens }).map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      <div><dt>Estimated time saved</dt><dd>{data.timeSavedMinutes} min</dd><small>{data.timeSavedFormula}.</small></div>
     </dl>
+    <p><small>Last updated {formatDate(data.lastUpdated)}. Metrics use provider-accepted sends in the selected range.</small></p>
     {!!data.readiness.missing.length && <ul>{data.readiness.missing.map(item => <li key={item}>{item}</li>)}</ul>}
-  </>}</Read>
+  </>}</Read></>
 }
 
 function Availability({ value, onChange }: { value: CatalogInput['availability']; onChange: (value: CatalogInput['availability']) => void }) {

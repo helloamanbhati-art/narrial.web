@@ -14,6 +14,13 @@ it('shows an explicit loading state before workspace activity loads', () => {
   expect(html).toContain('Loading')
 })
 
+it('offers one consistent persisted-data range selector for Home and Stats', () => {
+  const html = renderToStaticMarkup(<SalesWorkspace page="stats" workspace={workspace} getToken={getToken} />)
+  expect(html).toContain('aria-label="Analytics date range"')
+  expect(html).toContain('aria-pressed="true">7 days')
+  expect(html).toContain('All time')
+})
+
 it('uses authenticated workspace catalog and review routes and surfaces API errors', async () => {
   const fetcher = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ data: [] }))

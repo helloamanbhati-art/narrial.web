@@ -8,7 +8,7 @@ Merchant routes are relative to `/api/workspaces/{workspaceId}/sales/`. Requests
 
 | Screen | Method and path | Request or response |
 | --- | --- | --- |
-| Home and Stats | `GET summary` | Replies sent, replies with links, conversations needing attention, missing knowledge and retained AI usage |
+| Home and Stats | `GET summary?range=24h\|7d\|30d\|all` | Provider-accepted comment replies and DMs, new contacts, replies containing verified links, time-saved estimate, attention state, retained AI usage and current queue state |
 | Catalog | `GET catalog?q=&offset=&archived=` | Up to 50 products with revision and verification time |
 | Catalog | `POST catalog`, `POST catalog/{id}` | Catalog input plus `verified` and, for edits, the current `version` |
 | Catalog | `POST catalog/import`, `POST catalog/{id}/archive` | An array of up to 50 product objects, or an empty archive request |
@@ -21,6 +21,31 @@ Merchant routes are relative to `/api/workspaces/{workspaceId}/sales/`. Requests
 | Automation | `POST preview` | `{ text, mediaId? }` returns a deterministic decision without dispatching a message. |
 
 Meta sends verification and notifications to `/api/webhooks/instagram`. The callback verifies the exact request bytes. Private replies address the comment ID and expire seven days after comment creation. DM responses address the messaging sender’s Instagram-scoped ID and expire 24 hours after the customer’s message. [Meta webhook setup](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup) · [Meta private replies](https://developers.facebook.com/documentation/instagram-platform/private-replies)
+
+Dashboard definitions are deliberately narrow: successful replies are `SENT`
+reply actions accepted by Meta; new contacts use the first stored qualifying
+interaction; and "replies with verified links" counts sent text containing a
+server-validated catalog URL. It is not a click or purchase metric. Estimated
+time saved is two minutes per successful comment reply plus three minutes per
+successful direct message. Queue counts come from persisted reply-action and
+review states and refresh every 30 seconds while the dashboard is visible.
+
+## Meta integration boundary
+
+Reviewed against Meta's official documentation on 2026-12-26. This repository's
+existing Unified Login route remains in place and is pinned to Graph API v27.0.
+Its configuration requests only `instagram_basic`,
+`instagram_manage_comments`, and `instagram_manage_messages`. Narrial does not
+request content-publishing or advertising access. Meta webhook delivery still
+requires the app/account subscriptions, relevant permission access level, an
+HTTPS callback, and App Review/live-mode conditions outside this repository.
+Rate-limit responses are handled as bounded retryable failures; current Meta
+limits remain provider-controlled and must not be treated as a quota guarantee.
+
+Official references: [Instagram comment requirements](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-comment/),
+[Instagram webhooks](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/webhooks-for-instagram/),
+[Graph API rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting/),
+and the [Instagram Platform changelog](https://developers.facebook.com/docs/instagram/platform/instagram-api/changelog/).
 
 ## Catalog import
 

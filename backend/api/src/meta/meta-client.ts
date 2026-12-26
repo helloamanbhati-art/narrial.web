@@ -56,7 +56,6 @@ const requiredScopes = [
   'instagram_basic',
   'instagram_manage_comments',
   'instagram_manage_messages',
-  'instagram_content_publish',
 ] as const
 
 const advertisingScope = /(?:^|_)ads(?:_|$)/

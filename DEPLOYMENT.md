@@ -127,9 +127,10 @@ the exact deployed frontend origin.
 2. Open **Use cases → Instagram API → Customize → API setup with Unified login → Configure your app**.
    Create or select an Instagram-compatible configuration. In its preview,
    confirm that it requests only the Instagram account asset and these permissions:
-   `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`,
-   and `instagram_content_publish`. Remove `ads_read`, `ads_management`, and the
-   ad account asset from the default configuration. To edit the assets, open
+   `instagram_basic`, `instagram_manage_comments`, and `instagram_manage_messages`.
+   Narrial does not publish Instagram content or manage ads, so remove
+   `instagram_content_publish`, `ads_read`, `ads_management`, and the ad account
+   asset from the default configuration. To edit the assets, open
    **Facebook Login for Business → Configurations**, edit the configuration,
    and select only **Instagram accounts**.
 3. Use the configuration, save the same HTTPS callback URL shown above, and set

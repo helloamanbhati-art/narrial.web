@@ -6,12 +6,14 @@ import { InstagramConnectionCard, type ConnectionState } from './InstagramConnec
 import { InstagramProfileBuilder, type ProfileBuildState } from './InstagramProfileBuilder'
 import { clearInstagramConnectionIntent, hasInstagramConnectionIntent } from './connection-intent'
 import { SalesWorkspace } from './SalesWorkspace'
+import { salesApi } from './sales-api'
 
 const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
 type Range = typeof ranges[number]
 export type WorkspacePage = 'home' | 'automations' | 'stats' | 'catalog' | 'inbox'
 type AutomationItem = { id: string; name: string; keyword: string; post: string; live: boolean }
 type AutomationFilter = 'all' | 'live' | 'paused'
+type QueueSummary = { queue: { pending: number; processing: number; failed: number }; lastUpdated: string }
 
 export function filterAutomations<T extends AutomationItem>(items: T[], filter: AutomationFilter, query: string) {
   const normalized = query.trim().toLowerCase()
@@ -43,9 +45,42 @@ export function WorkspaceRail({ connection }: { connection: InstagramConnection 
   </aside>
 }
 
-function Sidebar({ collapsed, page, profile, connection, workspace, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; connection: InstagramConnection | null; workspace: Workspace | null; onPageChange: (page: WorkspacePage) => void }) {
+function QueueState({ workspace, getToken }: { workspace: Workspace; getToken: () => Promise<string | null> }) {
+  const [summary, setSummary] = useState<QueueSummary | null>(null)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    let active = true
+    const api = salesApi(workspace, getToken)
+    const load = () => {
+      if (document.visibilityState === 'hidden') return
+      void api.get<QueueSummary>('summary?range=24h').then(value => {
+        if (active) { setSummary(value); setError(false) }
+      }, () => { if (active) setError(true) })
+    }
+    load()
+    const timer = window.setInterval(load, 30_000)
+    window.addEventListener('focus', load)
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', load) }
+  }, [getToken, workspace])
+
+  const queue = summary?.queue
+  const count = queue ? queue.pending + queue.processing + queue.failed : 0
+  const state = error ? 'Queue status unavailable' : !queue ? 'Checking queue' : queue.failed ? 'Needs attention'
+    : queue.processing ? 'Processing' : queue.pending ? 'Queued work' : 'All caught up'
+  const detail = error ? 'Open Sales activity and retry.' : !queue ? 'Loading current work…'
+    : queue.failed ? `${queue.failed} failed ${queue.failed === 1 ? 'action' : 'actions'}`
+      : queue.processing ? `${queue.processing} ${queue.processing === 1 ? 'action' : 'actions'} processing`
+        : queue.pending ? `${queue.pending} ${queue.pending === 1 ? 'item' : 'items'} waiting`
+          : 'No pending or failed actions'
+  return <section className={`dash-queue${queue?.failed ? ' dash-queue--failed' : ''}`} aria-label="Automation queue" aria-live="polite">
+    <header><i />{state}<b>{count}</b></header><div><span><Check /></span><p><strong>{detail}</strong>
+      <small>{summary ? `Updated ${new Date(summary.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Uses persisted delivery state'}</small></p></div>
+  </section>
+}
+
+function Sidebar({ collapsed, page, profile, connection, workspace, getToken, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; connection: InstagramConnection | null; workspace: Workspace | null; getToken: () => Promise<string | null>; onPageChange: (page: WorkspacePage) => void }) {
   const links = [[Home, 'Home', 'home'], [Plus, 'Catalog & knowledge', 'catalog'], [UsersRound, 'Inbox', 'inbox'], [Zap, 'Automations', 'automations'], [BarChart3, 'Stats', 'stats']] as const
-  return <aside className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'Narrial workspace'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => <button className={page === target ? 'is-active' : ''} type="button" aria-current={page === target ? 'page' : undefined} onClick={() => target && onPageChange(target)} key={label}><Icon /><span>{label}</span></button>)}</nav><div className="dash-sidebar-bottom"><section className="dash-queue" aria-label="Automation queue"><header><i />All caught up <b>0</b></header><div><span><Check /></span><p><strong>Queue is empty</strong><small>New DMs will appear here</small></p></div></section><section className="dash-plan" aria-label="Plan usage"><header><strong>Free plan</strong><span>0% used</span></header><p>Contacts <span><b>0</b> / 2,000</span></p></section>{profile && <div className="dash-user" aria-label="Signed-in user account"><span>Signed in as</span>{profile}</div>}</div></aside>
+  return <aside className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'Narrial workspace'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => <button className={page === target ? 'is-active' : ''} type="button" aria-current={page === target ? 'page' : undefined} onClick={() => target && onPageChange(target)} key={label}><Icon /><span>{label}</span></button>)}</nav><div className="dash-sidebar-bottom">{workspace && <QueueState workspace={workspace} getToken={getToken} />}{profile && <div className="dash-user" aria-label="Signed-in user account"><span>Signed in as</span>{profile}</div>}</div></aside>
 }
 
 function EmptyPerformance() {
@@ -174,7 +209,7 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
 
   return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}${workspace ? ' dash-workspace--sales' : ''}`} aria-label="Narrial workspace">
     <WorkspaceRail connection={connection} />
-    <Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} onPageChange={setPage} />
+    <Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} getToken={getToken} onPageChange={setPage} />
     <main className="dash-main">
       <button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>
       {workspace ? <>
