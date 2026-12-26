@@ -19,6 +19,7 @@
     "build:worker": "npm run build --workspace @narrial/worker",
     "start:backend": "npm run start --workspace @narrial/api",
     "start:worker": "npm run start --workspace @narrial/worker",
+    "start:sales-worker": "npm run start:sales-worker --workspace @narrial/api",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",

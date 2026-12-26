@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const migrationsDirectory = fileURLToPath(
   new URL('../../../db/migrations/', import.meta.url),
@@ -43,6 +43,10 @@ describe('database-schema', () => {
 
   beforeEach(async () => {
     database = await migrateEmptyDatabase()
+  })
+
+  afterEach(async () => {
+    await database?.close()
   })
 
   it('applies the forward migration to an empty PostgreSQL database', async () => {

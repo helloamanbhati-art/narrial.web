@@ -17,7 +17,7 @@ export type ReplyIntent = typeof replyIntents[number]
 export const riskLevels = ['LOW', 'MEDIUM', 'HIGH'] as const
 export type RiskLevel = typeof riskLevels[number]
 
-export const replyActionTypes = ['PUBLIC_REPLY', 'PRIVATE_REPLY'] as const
+export const replyActionTypes = ['PUBLIC_REPLY', 'PRIVATE_REPLY', 'DM_REPLY'] as const
 export type ReplyActionType = typeof replyActionTypes[number]
 
 export const connectionStates = ['PENDING', 'ACTIVE', 'DEGRADED', 'REAUTH_REQUIRED', 'DISCONNECTED'] as const

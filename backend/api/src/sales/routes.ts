@@ -1,0 +1,253 @@
+import type { IncomingMessage } from 'node:http'
+import type { SalesDecision } from '@narrial/contracts'
+import type { WorkspaceCapability } from '@narrial/domain'
+import type { WorkspaceAuthorizer } from '../auth/workspace-auth.js'
+import type { IdentityResolver } from '../auth/clerk-identity.js'
+import type { InstagramConnectionStore } from '../meta/connection-store.js'
+import type { createMetaClient } from '../meta/meta-client.js'
+import { decryptAccessToken } from '../meta/token-encryption.js'
+import { catalog, inputText, knowledge, saveKnowledge, saveProduct } from './catalog.js'
+import { audit, igId, object, problem, transaction, uuid, type Database } from './db.js'
+import { decide } from './decision.js'
+import { loadSalesInput, queueSalesReply, salesScopes, validEditedReply } from './pipeline.js'
+import { decodeJson, readBody } from './webhook.js'
+
+export function createSalesRoutes(options: {
+  db: Database
+  authorizer: WorkspaceAuthorizer
+  identityResolver: IdentityResolver
+  connections: InstagramConnectionStore
+  meta: Pick<ReturnType<typeof createMetaClient>, 'getBusinessProfile'>
+  encryptionKey: Uint8Array
+  accounts: ReadonlySet<string>
+  aiConfigured: boolean
+}) {
+  const { db } = options
+  async function readiness(workspace: string) {
+    const { rows: [row] } = await db.query<{ enabled: boolean; account: string | null; state: string | null; scopes: string[] | null;
+      expires: Date | null; credentials: boolean; webhookReceived: boolean; productReady: boolean }>(`select w.is_automation_enabled as enabled,
+      c.external_account_id as account,c.state,c.granted_scopes as scopes,c.expires_at as expires,
+      (k.connection_id is not null) as credentials,
+      exists(select 1 from sales_conversations s join sales_inquiries i on (s.workspace_id,s.id)=(i.workspace_id,i.conversation_id)
+        where s.workspace_id=w.id and s.account_id=c.external_account_id and i.kind='COMMENT') as "webhookReceived",
+      exists(select 1 from media_products m join catalog_products p on (p.workspace_id,p.id)=(m.workspace_id,m.product_id)
+        join media_items ig on (ig.workspace_id,ig.id)=(m.workspace_id,m.media_id)
+        where m.workspace_id=w.id and ig.connection_id=c.id and m.account_id=c.external_account_id
+        and p.archived_at is null and p.verified_at>now()-interval '7 days'
+        and p.facts->>'price' is not null and p.facts->>'availability' <> 'unknown') as "productReady"
+      from workspaces w left join channel_connections c on c.workspace_id=w.id and c.provider='INSTAGRAM'
+      left join instagram_connection_credentials k on k.connection_id=c.id where w.id=$1`, [workspace])
+    const missing: string[] = []
+    if (!row.account || row.state !== 'ACTIVE' || !row.credentials || (row.expires && +row.expires <= Date.now())) missing.push('Connect or reauthorize Instagram.')
+    if (!salesScopes.every(scope => row.scopes?.includes(scope))) missing.push('Grant Instagram profile, comments and messaging permissions.')
+    if (!row.productReady) missing.push('Verify a product with a price and stock status and map it to media.')
+    if (!row.webhookReceived) missing.push('Confirm webhook delivery by receiving a tester comment.')
+    if (!row.account || !options.accounts.has(row.account)) missing.push('Sending requires an operator-approved Instagram test account.')
+    return { enabled: row.enabled, ready: !missing.length, missing, aiConfigured: options.aiConfigured }
+  }
+
+  return async (request: IncomingMessage, match: RegExpMatchArray, url: URL, requestId: string) => {
+    const [, workspace, path = ''] = match
+    if (!uuid.test(workspace)) problem(404, 'WORKSPACE_ACCESS_DENIED', 'Workspace not found.')
+    const identity = await options.identityResolver.resolve(request)
+    const authorize = (capability: WorkspaceCapability) => options.authorizer.authorize(identity, workspace, capability)
+    const command = async (capability: WorkspaceCapability, job: (client: import('./db.js').Db, value: unknown, actor: string) => Promise<unknown>) => {
+      const session = await authorize(capability)
+      const value = decodeJson(await readBody(request))
+      try {
+        return await transaction(db, async client => {
+          await client.query('select id from workspaces where id=$1 for no key update', [session.workspaceId])
+          const result = await job(client, value, session.clerkUserId)
+          await audit(client, workspace, session.clerkUserId, `sales.${path.replaceAll('/', '.')}`, workspace, requestId)
+          return result
+        })
+      } catch (error) {
+        if (object(error).code === '23505') problem(409, 'DUPLICATE_RESOURCE', 'That SKU or mapping already exists.')
+        throw error
+      }
+    }
+    const page = Math.min(1000, Math.max(0, Number.parseInt(url.searchParams.get('offset') ?? '0', 10) || 0))
+
+    if (request.method === 'GET') {
+      if (path === 'catalog') {
+        await authorize('KNOWLEDGE_READ')
+        return catalog(db, workspace, { search: url.searchParams.get('q')?.slice(0, 100), offset: page, includeArchived: url.searchParams.get('archived') === 'true' })
+      }
+      if (path === 'knowledge') {
+        await authorize('KNOWLEDGE_READ')
+        return knowledge(db, workspace)
+      }
+      if (path === 'media') {
+        await authorize('CONNECTION_READ')
+        const connection = await options.connections.get(workspace)
+        const remote = connection?.status.state === 'ACTIVE' && !connection.status.requiresReauthorization && connection.encryptedToken
+          ? await options.meta.getBusinessProfile(connection.status.externalAccountId, decryptAccessToken(connection.encryptedToken, options.encryptionKey))
+          : null
+        const saved = await db.query<{id: string; products: string[]}>(`select m.external_media_id as id,array_agg(mp.product_id) as products
+          from media_products mp join media_items m on (m.workspace_id,m.id)=(mp.workspace_id,mp.media_id)
+          join channel_connections c on (c.workspace_id,c.id)=(m.workspace_id,m.connection_id)
+          join catalog_products p on (p.workspace_id,p.id)=(mp.workspace_id,mp.product_id)
+          where m.workspace_id=$1 and c.external_account_id=$2 and mp.account_id=$2 and p.archived_at is null group by m.external_media_id`,
+        [workspace, connection?.status.externalAccountId ?? null])
+        return (remote?.recentMedia ?? []).map(item => ({ ...item, products: saved.rows.find(row => row.id === item.id)?.products ?? [] }))
+      }
+      if (path === 'automation') {
+        await authorize('POLICY_READ')
+        return readiness(workspace)
+      }
+      if (path === 'summary') {
+        await authorize('METRICS_READ')
+        const { rows: [summary] } = await db.query(`select
+          (select count(*)::int from sales_inquiries where workspace_id=$1 and state='SENT') as handled,
+          (select count(*)::int from reply_actions where workspace_id=$1 and state='SENT' and inquiry_id is not null
+            and final_text like '%https://%') as links,
+          (select count(*)::int from sales_conversations where workspace_id=$1 and state in ('MERCHANT_REVIEW_REQUIRED','DELIVERY_FAILED','HUMAN_HANDLING')) as attention,
+          (select count(*)::int from sales_inquiries where workspace_id=$1 and state='REVIEW' and
+            decision->>'reason_code' in ('MISSING_POLICY','MISSING_VERIFIED_FACT','VARIANT_NOT_VERIFIED','CATALOG_FACTS_STALE')) as "missingKnowledge",
+          (select coalesce(sum(ai_calls),0)::int from sales_inquiries where workspace_id=$1) as "aiCalls",
+          (select coalesce(sum(ai_tokens),0)::int from sales_inquiries where workspace_id=$1) as "aiTokens"`, [workspace])
+        return { ...summary, readiness: await readiness(workspace) }
+      }
+      if (path === 'conversations') {
+        await authorize('INBOX_READ')
+        const state = url.searchParams.get('state')?.slice(0, 50) ?? ''
+        const { rows } = await db.query(`select s.id,s.state,s.paused,s.last_inbound_at,c.username_snapshot as customer,p.name as product
+          from sales_conversations s join contacts c on (c.workspace_id,c.id)=(s.workspace_id,s.contact_id)
+          left join catalog_products p on (p.workspace_id,p.id)=(s.workspace_id,s.product_id)
+          where s.workspace_id=$1 and ($2='' or s.state=$2) order by s.last_inbound_at desc,s.id limit 50 offset $3`, [workspace, state, page])
+        return rows
+      }
+      const thread = /^conversations\/([^/]+)$/.exec(path)
+      if (thread && uuid.test(thread[1])) {
+        await authorize('INBOX_READ')
+        const { rows: [conversation] } = await db.query(`select s.id,s.state,s.paused,c.username_snapshot as customer,p.name as product
+          from sales_conversations s join contacts c on (c.workspace_id,c.id)=(s.workspace_id,s.contact_id)
+          left join catalog_products p on (p.workspace_id,p.id)=(s.workspace_id,s.product_id)
+          where s.workspace_id=$1 and s.id=$2`, [workspace, thread[1]])
+        if (!conversation) problem(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found.')
+        const { rows: messages } = await db.query(`select i.id,i.kind,i.body,i.occurred_at,i.state,i.decision,
+          a.state as delivery,a.last_error_code as error,a.final_text as outbound,a.attempts,a.sent_at,a.provider_reply_id
+          from sales_inquiries i left join reply_actions a on (a.workspace_id,a.inquiry_id)=(i.workspace_id,i.id)
+          where i.workspace_id=$1 and i.conversation_id=$2 order by i.occurred_at desc,i.id desc limit 50 offset $3`, [workspace, thread[1], page])
+        const evidence = await db.query(`select id,name,sku,version,verified_at,facts from catalog_products
+          where workspace_id=$1 and id=any($2::uuid[])`, [workspace, [...new Set(messages.flatMap(message => message.decision?.product_ids ?? []))]])
+        return { ...conversation, messages: messages.reverse(), evidence: evidence.rows }
+      }
+    }
+    if (request.method === 'POST') {
+      if (path === 'catalog') return command('KNOWLEDGE_MANAGE', (client, body) => saveProduct(client, workspace, body))
+      if (path === 'catalog/import') return command('KNOWLEDGE_MANAGE', async (client, value) => {
+        if (!Array.isArray(value) || !value.length || value.length > 50) problem(422, 'INVALID_IMPORT', 'Import between one and fifty products.')
+        const items = []
+        for (const item of value) items.push(await saveProduct(client, workspace, item))
+        return { imported: items.length }
+      })
+      const update = /^catalog\/([^/]+)(\/archive)?$/.exec(path)
+      if (update && uuid.test(update[1])) return command('KNOWLEDGE_MANAGE', async (client, body) => {
+        if (!update[2]) return saveProduct(client, workspace, body, update[1])
+        const archived = await client.query(`update catalog_products set archived_at=now(),updated_at=now(),version=version+1
+          where workspace_id=$1 and id=$2 and archived_at is null`, [workspace, update[1]])
+        if (!archived.rowCount) problem(404, 'PRODUCT_NOT_FOUND', 'Active product not found.')
+        return null
+      })
+      if (path === 'knowledge') return command('KNOWLEDGE_MANAGE', async (client, value, actor) => {
+        await saveKnowledge(client, workspace, actor, value)
+        return knowledge(client, workspace)
+      })
+      if (path === 'media/mapping') {
+        await authorize('KNOWLEDGE_MANAGE')
+        // Verify ownership with the connected account before acquiring the transaction lock.
+        const connection = await options.connections.get(workspace)
+        const profile = connection?.status.state === 'ACTIVE' && !connection.status.requiresReauthorization && connection.encryptedToken
+          ? await options.meta.getBusinessProfile(connection.status.externalAccountId, decryptAccessToken(connection.encryptedToken, options.encryptionKey)) : null
+        return command('KNOWLEDGE_MANAGE', async (client, value, actor) => {
+          const { mediaId, productIds } = object(value)
+          if (typeof mediaId !== 'string' || !igId.test(mediaId) || !Array.isArray(productIds) ||
+            productIds.length > 20 || !productIds.every(id => typeof id === 'string' && uuid.test(id)) ||
+            new Set(productIds).size !== productIds.length) problem(422, 'INVALID_MAPPING', 'Select a valid post and up to twenty products.')
+          const item = profile?.recentMedia.find(item => item.id === mediaId)
+          const owned = await client.query<{id:string}>(`select id from channel_connections where workspace_id=$1 and state='ACTIVE' and external_account_id=$2`,
+            [workspace, connection?.status.externalAccountId ?? null])
+          if (!item || !owned.rows[0]) problem(404, 'MEDIA_NOT_FOUND', 'Select media from the connected Instagram account.')
+          const media = await client.query<{id:string}>(`insert into media_items (workspace_id,connection_id,external_media_id,media_type,permalink,caption_excerpt,published_at)
+            values ($1,$2,$3,$4,$5,$6,$7) on conflict (connection_id,external_media_id) do update set
+            permalink=excluded.permalink,caption_excerpt=excluded.caption_excerpt,published_at=excluded.published_at returning id`,
+          [workspace, owned.rows[0].id, mediaId, item.mediaType, item.permalink, item.caption, item.publishedAt])
+          const products = await client.query(`select id from catalog_products where workspace_id=$1 and id=any($2::uuid[]) and archived_at is null`, [workspace, productIds])
+          if (products.rowCount !== productIds.length) problem(404, 'PRODUCT_NOT_FOUND', 'One or more products are unavailable.')
+          await client.query('delete from media_products where workspace_id=$1 and media_id=$2', [workspace, media.rows[0].id])
+          await client.query(`insert into media_products (workspace_id,media_id,product_id,confirmed_by,account_id)
+            select $1,$2,unnest($3::uuid[]),$4,$5`, [workspace, media.rows[0].id, productIds, actor, connection?.status.externalAccountId])
+          return { mediaId, productIds }
+        })
+      }
+      if (path === 'automation') return command('AUTOMATION_MANAGE', async (client, body) => {
+        const enabled = object(body).enabled
+        if (typeof enabled !== 'boolean') problem(422, 'INVALID_INPUT', 'Expected an enabled setting.')
+        if (enabled && !(await readiness(workspace)).ready) problem(409, 'SALES_NOT_READY', 'Resolve the account readiness checks first.')
+        await client.query('update workspaces set is_automation_enabled=$2,version=version+1,updated_at=now() where id=$1', [workspace, enabled])
+        return { enabled }
+      })
+      if (path === 'preview') {
+        await authorize('DRAFT_CREATE')
+        const value = object(decodeJson(await readBody(request, 8000)))
+        const text = inputText(value.text, 'inquiry', 2500, true)
+        const media = value.mediaId === undefined || value.mediaId === '' ? null : inputText(value.mediaId, 'media ID', 30, true)
+        if (media && !igId.test(media)) problem(422, 'INVALID_INPUT', 'Enter a valid Instagram media ID.')
+        return decide(await loadSalesInput(db, workspace, text, media))
+      }
+      const control = /^conversations\/([^/]+)\/control$/.exec(path)
+      if (control && uuid.test(control[1])) return command('THREAD_AUTOMATION_PAUSE', async (client, body) => {
+        const action = object(body).action
+        if (action !== 'pause' && action !== 'resume' && action !== 'resolve') problem(422, 'INVALID_INPUT', 'Select a valid conversation action.')
+        const result = await client.query(`update sales_conversations set paused=$3,state=$4,updated_at=now() where workspace_id=$1 and id=$2`,
+          [workspace, control[1], action !== 'resume', action === 'pause' ? 'HUMAN_HANDLING' : action === 'resolve' ? 'RESOLVED' : 'AI_HANDLING'])
+        if (!result.rowCount) problem(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found.')
+        if (action !== 'resume') {
+          await client.query(`update sales_inquiries set state='REVIEW',updated_at=now()
+            where workspace_id=$1 and conversation_id=$2 and state='READY'`, [workspace, control[1]])
+          await client.query(`update reply_actions a set state='CANCELLED',last_error_code='MERCHANT_PAUSED',updated_at=now()
+            from sales_inquiries i where (i.workspace_id,i.id)=(a.workspace_id,a.inquiry_id)
+            and i.workspace_id=$1 and i.conversation_id=$2 and a.state in ('PENDING','RETRYABLE_FAILURE')`, [workspace, control[1]])
+        }
+        return null
+      })
+      const deletion = /^conversations\/([^/]+)\/delete$/.exec(path)
+      if (deletion && uuid.test(deletion[1])) return command('DATA_DELETE', async (client, body) => {
+        if (object(body).confirmed !== true) problem(422, 'CONFIRM_DELETE', 'Confirm deletion of this conversation.')
+        const { rows: [thread] } = await client.query<{contact_id:string}>(`select contact_id from sales_conversations
+          where workspace_id=$1 and id=$2 for update`, [workspace, deletion[1]])
+        if (!thread) problem(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found.')
+        await client.query(`update webhook_receipts r set encrypted_body='',expires_at=now(),external_event_id=null
+          from sales_inquiries i where (r.workspace_id,r.id)=(i.workspace_id,i.receipt_id) and i.workspace_id=$1 and i.conversation_id=$2`,
+        [workspace, deletion[1]])
+        await client.query('delete from sales_conversations where workspace_id=$1 and id=$2', [workspace, deletion[1]])
+        await client.query(`delete from contacts c where c.workspace_id=$1 and c.id=$2
+          and not exists (select 1 from sales_conversations where workspace_id=$1 and contact_id=$2)
+          and not exists (select 1 from comment_threads where workspace_id=$1 and contact_id=$2)
+          and not exists (select 1 from comments where workspace_id=$1 and contact_id=$2)`, [workspace, thread.contact_id])
+        return null
+      })
+      const review = /^inquiries\/([^/]+)\/review$/.exec(path)
+      if (review && uuid.test(review[1])) return command('DRAFT_APPROVE', async (client, value, actor) => {
+        const { action, text } = object(value)
+        if (action !== 'reject' && action !== 'approve') problem(422, 'INVALID_INPUT', 'Choose approve or reject.')
+        const { rows: [inquiry] } = await client.query<{id:string;workspace_id:string;kind:'COMMENT'|'DM';decision:SalesDecision;paused:boolean;account_id:string}>(
+          `select i.id,i.workspace_id,i.kind,i.decision,s.paused,s.account_id from sales_inquiries i join sales_conversations s
+          on (s.workspace_id,s.id)=(i.workspace_id,i.conversation_id) where i.workspace_id=$1 and i.id=$2 and i.state='REVIEW' for update of i,s`, [workspace, review[1]])
+        if (!inquiry) problem(409, 'REVIEW_UNAVAILABLE', 'Refresh the inbox to see the latest status.')
+        if (action === 'approve') {
+          if (inquiry.paused || !options.accounts.has(inquiry.account_id)) problem(409, 'SENDING_PAUSED', 'Resume the conversation and verify sending readiness.')
+          if (typeof text !== 'string' || !validEditedReply(text, inquiry.decision?.reply_text ?? '')) problem(422, 'UNVERIFIED_EDIT', 'Keep verified content intact. You can add an approved greeting.')
+          const existing = await client.query('select 1 from reply_actions where workspace_id=$1 and inquiry_id=$2', [workspace, inquiry.id])
+          if (existing.rowCount) problem(409, 'REVIEW_UNAVAILABLE', 'This inquiry already has a recorded delivery action.')
+          await queueSalesReply(client, inquiry, text, actor)
+        }
+        await client.query('update sales_inquiries set state=$3,updated_at=now() where workspace_id=$1 and id=$2',
+          [workspace, inquiry.id, action === 'approve' ? 'READY' : 'REJECTED'])
+        return null
+      })
+    }
+    return problem(404, 'NOT_FOUND', 'Not found.')
+  }
+}

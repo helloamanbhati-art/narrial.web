@@ -53,12 +53,15 @@ export function createPostgresInstagramConnectionStore(pool: Pool): InstagramCon
         )
         if (!authorization.rows.length) throw new Error('Instagram authorization was canceled')
         await assertAccountAvailable(client, input.externalAccountId, input.workspaceId)
-        const existing = await client.query<{ id: string }>(
-          `select id::text from channel_connections where workspace_id = $1::uuid and provider = 'INSTAGRAM' for update`,
+        const existing = await client.query<{ id: string; external_account_id: string }>(
+          `select id::text, external_account_id from channel_connections where workspace_id = $1::uuid and provider = 'INSTAGRAM' for update`,
           [input.workspaceId],
         )
         const connectionId = existing.rows[0]?.id ?? randomUUID()
         if (existing.rows[0]) {
+          if (existing.rows[0].external_account_id !== input.externalAccountId) {
+            await client.query('update workspaces set is_automation_enabled=false,updated_at=now() where id=$1::uuid', [input.workspaceId])
+          }
           await client.query(
             `update channel_connections
                 set external_account_id = $2, account_username = $3, state = 'ACTIVE', granted_scopes = $4::text[],

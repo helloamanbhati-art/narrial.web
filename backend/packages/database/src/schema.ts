@@ -309,8 +309,9 @@ export const replyDrafts = pgTable('reply_drafts', {
 export const replyActions = pgTable('reply_actions', {
   id: uuid('id').primaryKey().defaultRandom(),
   workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
-  draftId: uuid('draft_id').notNull().references(() => replyDrafts.id, { onDelete: 'restrict' }),
-  commentId: uuid('comment_id').notNull().references(() => comments.id, { onDelete: 'restrict' }),
+  draftId: uuid('draft_id').references(() => replyDrafts.id, { onDelete: 'restrict' }),
+  commentId: uuid('comment_id').references(() => comments.id, { onDelete: 'restrict' }),
+  inquiryId: uuid('inquiry_id'),
   type: replyActionTypeEnum('type').notNull(),
   finalText: text('final_text').notNull(),
   actorClerkUserId: text('actor_clerk_user_id'),
@@ -329,6 +330,9 @@ export const replyActions = pgTable('reply_actions', {
   unique('reply_actions_workspace_idempotency_unique').on(table.workspaceId, table.idempotencyKey),
   unique('reply_actions_workspace_id_unique').on(table.workspaceId, table.id),
   unique('reply_actions_provider_reply_unique').on(table.providerReplyId),
+  unique('reply_actions_inquiry_unique').on(table.inquiryId),
+  foreignKey({ name: 'reply_actions_workspace_inquiry_fk', columns: [table.workspaceId, table.inquiryId], foreignColumns: [salesInquiries.workspaceId, salesInquiries.id] }).onDelete('cascade'),
+  check('reply_actions_one_origin', sql`(inquiry_id is null and comment_id is not null and draft_id is not null) or (inquiry_id is not null and comment_id is null and draft_id is null)`),
   foreignKey({ name: 'reply_actions_workspace_draft_fk', columns: [table.workspaceId, table.draftId], foreignColumns: [replyDrafts.workspaceId, replyDrafts.id] }),
   foreignKey({ name: 'reply_actions_workspace_comment_fk', columns: [table.workspaceId, table.commentId], foreignColumns: [comments.workspaceId, comments.id] }),
   index('reply_actions_workspace_state_idx').on(table.workspaceId, table.state),
@@ -368,4 +372,90 @@ export const dailyMetrics = pgTable('daily_metrics', {
   primaryKey({ name: 'daily_metrics_pk', columns: [table.workspaceId, table.connectionId, table.day] }),
   foreignKey({ name: 'daily_metrics_workspace_connection_fk', columns: [table.workspaceId, table.connectionId], foreignColumns: [channelConnections.workspaceId, channelConnections.id] }),
   check('daily_metrics_counts_nonnegative', sql`${table.receivedCount} >= 0 and ${table.draftedCount} >= 0 and ${table.approvedCount} >= 0 and ${table.automatedCount} >= 0 and ${table.escalatedCount} >= 0 and ${table.failedCount} >= 0`),
+])
+
+export const businessProfiles = pgTable('business_profiles', {
+  workspaceId: uuid('workspace_id').primaryKey().references(() => workspaces.id, { onDelete: 'cascade' }),
+  language: text('language').notNull().default('match'),
+  tone: text('tone').notNull().default('Warm and concise'),
+  preferences: text('preferences').notNull().default(''),
+  handoff: text('handoff').notNull().default(''),
+  approvalRequired: boolean('approval_required').notNull().default(true),
+  ...timestamps,
+})
+
+export const catalogProducts = pgTable('catalog_products', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  sku: text('sku').notNull(),
+  name: text('name').notNull(),
+  category: text('category').notNull(),
+  facts: jsonb('facts').notNull(),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  version: integer('version').notNull().default(1),
+  ...timestamps,
+}, table => [
+  unique('catalog_workspace_id').on(table.workspaceId, table.id),
+  unique('catalog_workspace_sku').on(table.workspaceId, table.sku),
+  index('catalog_workspace_updated').on(table.workspaceId, table.updatedAt),
+])
+
+export const mediaProducts = pgTable('media_products', {
+  workspaceId: uuid('workspace_id').notNull(),
+  mediaId: uuid('media_id').notNull(),
+  accountId: text('account_id').notNull(),
+  productId: uuid('product_id').notNull(),
+  confirmedBy: text('confirmed_by').notNull(),
+  createdAt: timestamps.createdAt,
+}, table => [
+  primaryKey({ columns: [table.mediaId, table.productId] }),
+  foreignKey({ columns: [table.workspaceId, table.mediaId], foreignColumns: [mediaItems.workspaceId, mediaItems.id], name: 'media_products_media_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.workspaceId, table.productId], foreignColumns: [catalogProducts.workspaceId, catalogProducts.id], name: 'media_products_catalog_fk' }).onDelete('cascade'),
+])
+
+export const salesConversations = pgTable('sales_conversations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workspaceId: uuid('workspace_id').notNull(),
+  connectionId: uuid('connection_id').notNull(),
+  accountId: text('account_id').notNull(),
+  contactId: uuid('contact_id').notNull(),
+  productId: uuid('product_id'),
+  variant: jsonb('variant'),
+  state: text('state').notNull().default('AI_HANDLING'),
+  paused: boolean('paused').notNull().default(false),
+  lastInboundAt: timestamp('last_inbound_at', { withTimezone: true }).notNull(),
+  ...timestamps,
+}, table => [
+  unique('sales_conversations_workspace_id').on(table.workspaceId, table.id),
+  unique('sales_conversations_customer').on(table.connectionId, table.accountId, table.contactId),
+  foreignKey({ columns: [table.workspaceId, table.connectionId], foreignColumns: [channelConnections.workspaceId, channelConnections.id], name: 'sales_conversations_connection_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.workspaceId, table.contactId], foreignColumns: [contacts.workspaceId, contacts.id], name: 'sales_conversations_contact_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.workspaceId, table.productId], foreignColumns: [catalogProducts.workspaceId, catalogProducts.id], name: 'sales_conversations_product_fk' }),
+  index('sales_conversations_inbox').on(table.workspaceId, table.lastInboundAt),
+])
+
+export const salesInquiries = pgTable('sales_inquiries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workspaceId: uuid('workspace_id').notNull(),
+  conversationId: uuid('conversation_id').notNull(),
+  receiptId: uuid('receipt_id').notNull(),
+  kind: text('kind').notNull(),
+  providerId: text('provider_id').notNull(),
+  mediaId: text('media_id'),
+  body: text('body').notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  state: text('state').notNull().default('QUEUED'),
+  decision: jsonb('decision'),
+  aiCalls: integer('ai_calls').notNull().default(0),
+  aiTokens: integer('ai_tokens').notNull().default(0),
+  ...timestamps,
+}, table => [
+  unique('sales_inquiries_workspace_id').on(table.workspaceId, table.id),
+  unique('sales_inquiries_receipt_unique').on(table.receiptId),
+  foreignKey({ columns: [table.workspaceId, table.conversationId], foreignColumns: [salesConversations.workspaceId, salesConversations.id], name: 'sales_inquiries_conversation_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.workspaceId, table.receiptId], foreignColumns: [webhookReceipts.workspaceId, webhookReceipts.id], name: 'sales_inquiries_receipt_fk' }),
+  check('sales_inquiries_kind', sql`kind in ('COMMENT','DM','HUMAN')`),
+  index('sales_inquiries_queue').on(table.state, table.createdAt),
+  index('sales_inquiries_history').on(table.workspaceId, table.conversationId, table.occurredAt),
 ])

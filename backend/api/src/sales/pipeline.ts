@@ -1,0 +1,230 @@
+import type { CatalogProduct, SalesDecision } from '@narrial/contracts'
+import type { createMetaClient, SalesSendResult } from '../meta/meta-client.js'
+import { decryptAccessToken } from '../meta/token-encryption.js'
+import { freshnessMs, knowledge } from './catalog.js'
+import { transaction, type Database, type Db } from './db.js'
+import { generateDecision, type SalesModel } from './model.js'
+import { salesPromptVersion } from './instructions.js'
+
+type MetaDelivery = Pick<ReturnType<typeof createMetaClient>, 'getSalesComment' | 'sendSalesMessage'>
+type Inquiry = { id: string; workspace_id: string; conversation_id: string; receipt_id: string; kind: 'COMMENT' | 'DM';
+  provider_id: string; media_id: string | null; body: string; occurred_at: Date; state: string; decision: SalesDecision | null }
+type Conversation = { id: string; account_id: string; connection_id: string; product_id: string | null; variant: SalesDecision['variant'];
+  paused: boolean; state: string; last_inbound_at: Date }
+export const salesScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages']
+const hour = 3_600_000
+
+export function allowedAccounts(env: NodeJS.ProcessEnv) {
+  return new Set((env.NARRIAL_SALES_SEND_ACCOUNTS ?? '').split(',').map(id => id.trim()).filter(Boolean))
+}
+
+export async function loadSalesInput(db: Db, workspace: string, text: string, media: string | null, conversation?: Conversation, history: string[] = []) {
+  const account = conversation?.account_id ?? null
+  const connection = conversation?.connection_id ?? null
+  const previous = conversation?.product_id ?? null
+  const mapped = media ? await db.query<{product_id: string | null; caption: string | null}>(`select mp.product_id,m.caption_excerpt as caption
+    from media_items m join channel_connections c on (c.workspace_id,c.id)=(m.workspace_id,m.connection_id)
+    left join media_products mp on (mp.workspace_id,mp.media_id)=(m.workspace_id,m.id) and mp.account_id=c.external_account_id
+    where m.workspace_id=$1 and m.external_media_id=$2 and ($3::uuid is null or m.connection_id=$3)
+    and ($4::text is null or c.external_account_id=$4) order by mp.product_id limit 20`, [workspace, media, connection, account]) : { rows: [] }
+  const mappings = mapped.rows.flatMap(row => row.product_id ? [row.product_id] : [])
+  const words = (text + ' ' + (mapped.rows[0]?.caption ?? '')).toLowerCase().match(/[\p{L}\p{N}-]{3,}/gu)?.slice(0, 24) ?? []
+  const { rows } = await db.query<CatalogProduct & { facts: CatalogProduct }>(`select id,sku,name,category,version,verified_at,archived_at,facts
+    from catalog_products where workspace_id=$1 and (archived_at is null or id=any($2::uuid[]))
+    order by (id=any($2::uuid[])) desc,(id=$3::uuid) desc nulls last,
+    (sku=any($4::text[]) or strpos($5, facts->>'url')>0) desc,
+    (select count(*) from unnest($6::text[]) t(word) where strpos(lower(name || ' ' || category || ' ' ||
+      coalesce(facts->>'description','') || ' ' || coalesce(facts->>'attributes','')),t.word)>0) desc,
+    verified_at desc nulls last,id limit 100`, [workspace, mappings, previous, words.map(word => word.toUpperCase()), text, words])
+  return {
+    text, catalog: rows.map(({ facts, ...row }) => ({ ...facts, ...row })), mapped: mappings,
+    previous, priorVariant: conversation?.variant, history, hasMedia: Boolean(media), caption: mapped.rows[0]?.caption ?? undefined,
+    knowledge: await knowledge(db, workspace),
+  }
+}
+
+export async function processSalesInquiry(db: Database, model?: SalesModel): Promise<boolean> {
+  return transaction(db, async client => {
+    const { rows: [event] } = await client.query<Inquiry>(`select i.* from sales_inquiries i
+      where i.state='QUEUED' and not exists (select 1 from sales_inquiries older where older.conversation_id=i.conversation_id
+      and older.state='QUEUED' and (older.occurred_at,older.id)<(i.occurred_at,i.id))
+      order by i.created_at limit 1 for update of i skip locked`)
+    if (!event) return false
+    const workspace = event.workspace_id
+    const { rows: [settings] } = await client.query<{is_automation_enabled: boolean}>(`select is_automation_enabled from workspaces where id=$1 for no key update`, [workspace])
+    const { rows: [conversation] } = await client.query<Conversation>(`select * from sales_conversations where workspace_id=$1 and id=$2 for update`, [workspace, event.conversation_id])
+    const previous = await client.query<{body: string; kind: string; reply: string | null}>(`select i.body,i.kind,a.final_text as reply
+      from sales_inquiries i left join reply_actions a on (a.workspace_id,a.inquiry_id)=(i.workspace_id,i.id) and a.state='SENT'
+      where i.workspace_id=$1 and i.conversation_id=$2 and i.occurred_at<$3 order by i.occurred_at desc limit 5`, [workspace, conversation.id, event.occurred_at])
+    const count = await client.query<{ calls: number; tokens: number }>(`select coalesce(sum(ai_calls),0)::int as calls,
+      coalesce(sum(ai_tokens),0)::int as tokens from sales_inquiries where workspace_id=$1 and created_at>now()-interval '1 day'`, [workspace])
+    const input = await loadSalesInput(client, workspace, event.body, event.media_id, conversation,
+      previous.rows.reverse().flatMap(row => [`${row.kind === 'HUMAN' ? 'Merchant' : 'Customer'}: ${row.body}`, ...(row.reply ? [`Assistant: ${row.reply}`] : [])]))
+    const mayRunModel = !conversation.paused && settings.is_automation_enabled && count.rows[0].calls < 100 && count.rows[0].tokens < 150_000
+    const late = +new Date(event.occurred_at) < +new Date(conversation.last_inbound_at)
+    const generated = late ? { decision: { intent: 'unrelated', action: 'no_reply', product_ids: [], fact_references: [],
+      reply_text: '', reason_code: 'SUPERSEDED_EVENT' } satisfies SalesDecision, calls: 0, tokens: 0 } : await generateDecision(input, mayRunModel ? model : undefined)
+    const decision = { ...generated.decision, evidence: salesPromptVersion, ...(event.media_id ? { media_mapping: input.mapped } : {}) }
+    const tooLong = Buffer.byteLength(decision.reply_text) > 1000
+    const approval = input.knowledge.business.approvalRequired || !settings.is_automation_enabled || conversation.paused
+    const sending = !tooLong && ['reply', 'recommend', 'clarify'].includes(decision.action) && Boolean(decision.reply_text)
+    const state = decision.action === 'no_reply' ? 'IGNORED' : !sending || approval ? 'REVIEW' : 'READY'
+    await client.query(`update sales_inquiries set state=$3,decision=$4,ai_calls=$5,ai_tokens=$6,updated_at=now()
+      where workspace_id=$1 and id=$2`, [workspace, event.id, state,
+      JSON.stringify(tooLong ? { ...decision, action: 'handoff', reason_code: 'REPLY_TOO_LONG', reply_text: '' } : decision), generated.calls, generated.tokens])
+    await client.query(`update webhook_receipts set processing_state='PROCESSED',processed_at=now() where workspace_id=$1 and id=$2`, [workspace, event.receipt_id])
+    if (state !== 'IGNORED') {
+      const product = decision.product_ids[0]
+      // Remember a confirmed item across follow-ups. A new Reel never inherits an unrelated item.
+      const remember = product && decision.product_ids.length === 1 && ['reply','handoff'].includes(decision.action) &&
+        input.catalog.some(item => item.id === product)
+      await client.query(`update sales_conversations set product_id=case when $3 then $4::uuid when $5 then null else product_id end,
+        variant=case when $3 then $6::jsonb when $5 then null else variant end,
+        state=case when paused then state else $7 end,updated_at=now() where workspace_id=$1 and id=$2`,
+      [workspace, conversation.id, Boolean(remember), product ?? null, Boolean(event.media_id), JSON.stringify(decision.variant ?? null),
+        state === 'REVIEW' ? 'MERCHANT_REVIEW_REQUIRED' : decision.action === 'clarify' ? 'AWAITING_CLARIFICATION' : 'AI_HANDLING'])
+    }
+    if (state === 'READY') await queueSalesReply(client, event, decision.reply_text)
+    return true
+  })
+}
+
+export async function queueSalesReply(db: Db, event: Pick<Inquiry, 'id' | 'workspace_id' | 'kind'>, text: string, actor?: string) {
+  await db.query(`insert into reply_actions (workspace_id,inquiry_id,type,final_text,idempotency_key,actor_clerk_user_id,approved_at)
+    values ($1,$2::uuid,$3,$4,$2::uuid::text,$5,case when $5::text is not null then now() end)
+    on conflict (inquiry_id) do nothing`, [event.workspace_id, event.id, event.kind === 'COMMENT' ? 'PRIVATE_REPLY' : 'DM_REPLY', text, actor ?? null])
+}
+
+type Claim = { id: string; workspace_id: string; inquiry_id: string; final_text: string; attempts: number; actor_clerk_user_id: string | null }
+type Connection = { external_account_id: string; state: string; granted_scopes: string[]; expires_at: Date | null;
+  encrypted_access_token: string; initialization_vector: string; authentication_tag: string; encryption_key_version: number }
+
+async function trustedReply(client: Db, event: Inquiry, claim: Claim, conversation: Conversation) {
+  const decision = event.decision
+  if (!decision || !['reply', 'clarify', 'recommend'].includes(decision.action) ||
+      !validEditedReply(claim.final_text, decision.reply_text)) return false
+  if (event.media_id) {
+    const { rows } = await client.query<{product_id:string}>(`select mp.product_id from media_items m join media_products mp
+      on (mp.workspace_id,mp.media_id)=(m.workspace_id,m.id) where m.workspace_id=$1 and m.connection_id=$2
+      and mp.account_id=$3 and m.external_media_id=$4 order by mp.product_id limit 20`,
+    [event.workspace_id, conversation.connection_id, conversation.account_id, event.media_id])
+    if (JSON.stringify(rows.map(row => row.product_id)) !== JSON.stringify(decision.media_mapping)) return false
+  }
+  const urls = new Set<string>()
+  const cutoff = new Date(Date.now() - freshnessMs)
+  for (const ref of decision.fact_references) {
+    const [id, version] = ref.split(':')
+    const args = [event.workspace_id, id, Number(version)]
+    if (decision.product_ids.includes(id)) {
+      const { rows: [row] } = await client.query<{facts: CatalogProduct}>(`select facts from catalog_products
+        where workspace_id=$1 and id=$2 and version=$3 and archived_at is null and verified_at>$4 for share`, [...args, cutoff])
+      if (!row) return false
+      urls.add(row.facts.url)
+      for (const variant of row.facts.variants) if (variant.url) urls.add(variant.url)
+    } else {
+      const { rowCount } = await client.query(`select 1 from knowledge_facts f join knowledge_sources s
+        on (s.workspace_id,s.id)=(f.workspace_id,f.source_id) where f.workspace_id=$1 and f.id=$2 and f.version=$3
+        and s.status='APPROVED' and f.status='APPROVED' and (f.valid_until is null or f.valid_until>now()) for share of f,s`, args)
+      if (!rowCount) return false
+    }
+  }
+  return [...claim.final_text.matchAll(/(?:https?:\/\/|www\.)[^\s<>]+/gi)].every(([url]) => urls.has(url))
+}
+
+export function validEditedReply(text: string, original: string) {
+  return Boolean(original) && Buffer.byteLength(text) <= 1000 &&
+    (text === original || ['Hi! ', 'Hello! ', 'Thanks for asking! ', 'नमस्ते! '].some(greeting => text === greeting + original))
+}
+
+export async function deliverSalesReply(options: { db: Database; meta: MetaDelivery; encryptionKey: Uint8Array; accounts: ReadonlySet<string> }): Promise<boolean> {
+  const { db, meta } = options
+  // A crash after this durable claim is ambiguous. A stale claim is never sent again.
+  const { rows: [claim] } = await db.query<Claim>(`update reply_actions a set state='CLAIMED',attempts=a.attempts+1,claimed_at=now(),updated_at=now()
+    where a.id=(select id from reply_actions where inquiry_id is not null and state in ('PENDING','RETRYABLE_FAILURE')
+      and (next_attempt_at is null or next_attempt_at<=now()) order by created_at limit 1 for update skip locked)
+    returning id,workspace_id,inquiry_id,final_text,attempts,actor_clerk_user_id`)
+  if (!claim) return false
+
+  await transaction(db, async client => {
+    const { rows: [event] } = await client.query<Inquiry>(`select * from sales_inquiries where workspace_id=$1 and id=$2`, [claim.workspace_id, claim.inquiry_id])
+    if (!event) return
+    const scope = [claim.workspace_id, event.conversation_id]
+    const { rows: [connection] } = await client.query<Connection>(`select c.external_account_id,c.state,c.granted_scopes,c.expires_at,
+      k.encrypted_access_token,k.initialization_vector,k.authentication_tag,k.encryption_key_version
+      from sales_conversations s join channel_connections c on (c.workspace_id,c.id)=(s.workspace_id,s.connection_id)
+      join instagram_connection_credentials k on k.connection_id=c.id where s.workspace_id=$1 and s.id=$2 for share of c,k`, scope)
+    const { rows: [workspace] } = await client.query<{is_automation_enabled: boolean}>(`select is_automation_enabled from workspaces where id=$1 for no key update`, [claim.workspace_id])
+    const { rows: [current] } = await client.query<Conversation & { customer: string }>(`select s.*,c.external_user_id as customer
+      from sales_conversations s join contacts c on (c.workspace_id,c.id,c.connection_id)=(s.workspace_id,s.contact_id,s.connection_id)
+      where s.workspace_id=$1 and s.id=$2 for update of s`, scope)
+    const active = await client.query(`select 1 from reply_actions where workspace_id=$1 and id=$2 and state='CLAIMED' for update`, [claim.workspace_id, claim.id])
+    if (!active.rowCount) return
+    const fail = (code: string): SalesSendResult => ({ status: 'PERMANENT_FAILURE', code })
+    let outcome: SalesSendResult
+    const manual = Boolean(claim.actor_clerk_user_id)
+    const business = (await knowledge(client, claim.workspace_id)).business
+    if (!current || !connection || current.account_id !== connection.external_account_id || connection.state !== 'ACTIVE' ||
+      (connection.expires_at && +connection.expires_at <= Date.now()) || !salesScopes.every(scope => connection.granted_scopes.includes(scope))) outcome = fail('CONNECTION_NOT_READY')
+    else if (!options.accounts.has(current.account_id) || current.paused || (!manual && (!workspace.is_automation_enabled || business.approvalRequired))) outcome = fail('SENDING_PAUSED')
+    else if (event.state !== 'READY' || +new Date(event.occurred_at) < +new Date(current.last_inbound_at)) outcome = fail('SUPERSEDED_EVENT')
+    else if (!await trustedReply(client, event, claim, current)) outcome = fail('REPLY_FACTS_CHANGED')
+    else {
+      const quota = await client.query<{count: number}>(`select count(*)::int as count from reply_actions
+        where workspace_id=$1 and inquiry_id is not null and claimed_at>now()-interval '1 hour' and state in ('CLAIMED','SENT','UNKNOWN')
+        and id<>$2`, [claim.workspace_id, claim.id])
+      if (quota.rows[0].count >= 100) outcome = fail('WORKSPACE_SEND_LIMIT')
+      else {
+        let token: string | undefined
+        try {
+          if (connection.encryption_key_version === 1) token = decryptAccessToken({
+            ciphertext: connection.encrypted_access_token, initializationVector: connection.initialization_vector,
+            authenticationTag: connection.authentication_tag, keyVersion: 1 }, options.encryptionKey)
+        } catch { /* Missing or unreadable credentials are surfaced in the inbox. */ }
+        outcome = token ? await sendEligible(meta, current, event, claim, token) : fail('META_REAUTH_REQUIRED')
+      }
+    }
+    const status = outcome.status === 'RETRYABLE_FAILURE' && claim.attempts >= 3 ? 'PERMANENT_FAILURE' : outcome.status
+    await client.query(`update reply_actions set state=$3::delivery_state,provider_reply_id=$4,last_error_code=$5,
+      sent_at=case when $3='SENT' then now() end,next_attempt_at=case when $3='RETRYABLE_FAILURE'
+        then now()+make_interval(secs=>$6) end,updated_at=now() where workspace_id=$1 and id=$2`,
+    [claim.workspace_id, claim.id, status, outcome.status === 'SENT' ? outcome.messageId : null,
+      outcome.status === 'SENT' ? null : outcome.code, Math.min(300, 30 * 2 ** (claim.attempts - 1))])
+    if (status !== 'RETRYABLE_FAILURE') await client.query(`update sales_inquiries set state=$3,updated_at=now() where workspace_id=$1 and id=$2`,
+      [claim.workspace_id, event.id, status === 'SENT' ? 'SENT' : 'FAILED'])
+    await client.query(`update sales_conversations set state=case when paused then state else $3 end,updated_at=now() where workspace_id=$1 and id=$2`,
+      [...scope, status === 'SENT' ? event.decision?.action === 'clarify' ? 'AWAITING_CLARIFICATION' : 'AWAITING_CUSTOMER'
+        : status === 'RETRYABLE_FAILURE' ? 'AI_HANDLING' : 'DELIVERY_FAILED'])
+  })
+  return true
+}
+
+async function sendEligible(meta: MetaDelivery, current: Conversation & {customer: string}, event: Inquiry, claim: Claim, token: string): Promise<SalesSendResult> {
+  if (event.kind === 'DM' && Date.now() - +new Date(event.occurred_at) >= 24 * hour) {
+    return { status: 'PERMANENT_FAILURE', code: 'DM_WINDOW_CLOSED' }
+  }
+  if (event.kind === 'COMMENT') {
+    try {
+      const comment = await meta.getSalesComment(event.provider_id, token)
+      if (comment.id !== event.provider_id || comment.media !== event.media_id || comment.author !== current.customer ||
+        typeof comment.text !== 'string' || comment.text.trim().slice(0, 2500) !== event.body ||
+        !comment.time || Date.now() - +new Date(comment.time) >= 7 * 24 * hour ||
+        +new Date(comment.time) > Date.now() + 60_000) return { status: 'PERMANENT_FAILURE', code: 'COMMENT_INELIGIBLE' }
+    } catch { return { status: 'PERMANENT_FAILURE', code: 'COMMENT_UNVERIFIABLE' } }
+  }
+  return meta.sendSalesMessage({ account: current.account_id, customer: current.customer,
+    recipient: event.kind === 'COMMENT' ? event.provider_id : current.customer, kind: event.kind, token, text: claim.final_text })
+}
+
+export async function recoverSalesClaims(db: Db) {
+  await db.query(`with expired as (
+    update reply_actions set state='UNKNOWN',last_error_code='WORKER_INTERRUPTED',updated_at=now()
+    where id in (select id from reply_actions where inquiry_id is not null and state='CLAIMED'
+      and claimed_at<now()-interval '2 minutes' for update skip locked)
+    returning workspace_id,inquiry_id
+  ), inquiries as (
+    update sales_inquiries i set state='FAILED',updated_at=now() from expired e
+    where (i.workspace_id,i.id)=(e.workspace_id,e.inquiry_id) returning i.workspace_id,i.conversation_id
+  )
+  update sales_conversations s set state='DELIVERY_FAILED',updated_at=now() from inquiries i
+  where (s.workspace_id,s.id)=(i.workspace_id,i.conversation_id) and not s.paused`)
+}

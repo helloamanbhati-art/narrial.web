@@ -1,0 +1,37 @@
+import { setTimeout } from 'node:timers/promises'
+import { parseDatabaseConfig } from '@narrial/database'
+import { Pool } from 'pg'
+import { parseMetaConfig } from '../meta/config.js'
+import { createMetaClient } from '../meta/meta-client.js'
+import { openAiSalesModel } from './model.js'
+import { allowedAccounts, deliverSalesReply, processSalesInquiry, recoverSalesClaims } from './pipeline.js'
+import { purgeSalesData } from './retention.js'
+
+const config = parseMetaConfig(process.env)
+const db = new Pool({ connectionString: parseDatabaseConfig(process.env).url, connectionTimeoutMillis: 5000 })
+const options = { db, meta: createMetaClient(config), encryptionKey: config.tokenEncryptionKey, accounts: allowedAccounts(process.env) }
+const model = openAiSalesModel(process.env)
+let running = true
+for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => { running = false })
+let nextRecovery = 0
+let nextPurge = 0
+while (running) {
+  try {
+    const now = Date.now()
+    if (nextRecovery < now) {
+      await recoverSalesClaims(db)
+      nextRecovery = now + 60_000
+    }
+    if (nextPurge < now) {
+      await purgeSalesData(db)
+      nextPurge = now + 60 * 60_000
+    }
+    const processed = await processSalesInquiry(db, model)
+    const sent = await deliverSalesReply(options)
+    if (!processed && !sent) await setTimeout(1000)
+  } catch {
+    console.error(JSON.stringify({ event: 'instagram_sales_worker_error' }))
+    await setTimeout(3000)
+  }
+}
+await db.end()

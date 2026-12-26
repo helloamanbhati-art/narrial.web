@@ -29,6 +29,20 @@
       "when": 1796987647554,
       "tag": "0003_tranquil_night_thrasher",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798272648184,
+      "tag": "0004_instagram_sales",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798273876798,
+      "tag": "0005_instagram_sales_delivery",
+      "breakpoints": true
     }
   ]
 }
