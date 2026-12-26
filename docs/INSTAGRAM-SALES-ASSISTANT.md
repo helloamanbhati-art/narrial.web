@@ -8,7 +8,7 @@ Merchant routes are relative to `/api/workspaces/{workspaceId}/sales/`. Requests
 
 | Screen | Method and path | Request or response |
 | --- | --- | --- |
-| Home and Stats | `GET summary?range=24h\|7d\|30d\|all` | Provider-accepted comment replies and DMs, new contacts, replies containing verified links, time-saved estimate, attention state, retained AI usage and current queue state |
+| Home and Stats | `GET summary?range=24h\|7d\|30d\|all` | Provider-accepted private replies and DMs, new contacts, verified-link replies, tracked opens and click rate, time-saved estimate, attention state, retained AI usage and queue state |
 | Catalog | `GET catalog?q=&offset=&archived=` | Up to 50 products with revision and verification time |
 | Catalog | `POST catalog`, `POST catalog/{id}` | Catalog input plus `verified` and, for edits, the current `version` |
 | Catalog | `POST catalog/import`, `POST catalog/{id}/archive` | An array of up to 50 product objects, or an empty archive request |
@@ -25,10 +25,12 @@ Meta sends verification and notifications to `/api/webhooks/instagram`. The call
 Dashboard definitions are deliberately narrow: successful replies are `SENT`
 reply actions accepted by Meta; new contacts use the first stored qualifying
 interaction; and "replies with verified links" counts sent text containing a
-server-validated catalog URL. It is not a click or purchase metric. Estimated
-time saved is two minutes per successful comment reply plus three minutes per
-successful direct message. Queue counts come from persisted reply-action and
+server-validated catalog URL. Estimated time saved is two minutes per automated
+private reply to a comment plus three minutes per automated direct message
+accepted by Meta. Queue counts come from persisted reply-action and
 review states and refresh every 30 seconds while the dashboard is visible.
+
+Sent catalog links use `/api/sales-links/{id}` on the callback origin. The public endpoint resolves an opaque ID to the verified destination stored for the message and records eligible GET requests before redirecting. HEAD, known crawler user agents, and identified prefetch requests are excluded. A message counts once toward click rate even if multiple links in it were opened. Click rate uses accepted tracked messages sent within the selected range and counts which of those messages were opened in that range. Opens are observations of redirect requests and do not measure purchases.
 
 ## Meta integration boundary
 
@@ -83,4 +85,4 @@ Paste an array of merchant-supplied product records. Imports are validated in on
 6. Have the same tester reply “What about black?” in the DM. Within 24 hours, inspect and approve the follow-up. Confirm it refers to the original product and black variant, reaches the same tester and appears as sent in Narrial. Confirm Home records both replies.
 7. Take over the conversation and confirm any later inquiry stays in review. For an **Unknown** delivery, compare the Instagram thread against the attempt in Narrial. Remove the test account from the sending list when the test is complete.
 
-The model selects among server-rendered, grounded responses. Merchant tone and preferences guide selection. The first release supports recent account media and organic text conversations. Dashboard usage shows persisted call and token counts. Link totals count sent replies containing links.
+The model selects among server-rendered, grounded responses. Merchant tone and preferences guide selection. The first release supports recent account media and organic text conversations. Dashboard usage shows persisted call and token counts.

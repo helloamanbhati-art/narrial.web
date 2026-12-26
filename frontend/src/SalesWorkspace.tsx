@@ -8,6 +8,7 @@ type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfig
 type MetricRange = '24h' | '7d' | '30d' | 'all'
 type Summary = { handled: number; links: number; commentReplies: number; directMessages: number; newContacts: number;
   attention: number; missingKnowledge: number; aiCalls: number; aiTokens: number; timeSavedMinutes: number;
+  linkOpens: number; clickedMessages: number; trackedMessages: number; clickRate: number | null;
   timeSavedFormula: string; range: MetricRange; lastUpdated: string; readiness: Readiness }
 type MerchantKnowledge = { business: BusinessSettings; policies: { kind: PolicyKind; text: string }[] }
 type Media = { id: string; caption: string | null; permalink: string | null; products: string[] }
@@ -91,11 +92,14 @@ function Overview({ api, revision }: { api: SalesApi; revision: number }) {
     <button type="button" aria-pressed={range === value} onClick={() => setRange(value)} key={value}>{text}</button>)}</div>
     <Read result={result}>{data => <>
     <dl className="sales-summary">
-      {Object.entries({ 'Successful replies': data.handled, 'Comment replies': data.commentReplies,
+      {Object.entries({ 'Successful replies': data.handled, 'Private replies to comments': data.commentReplies,
         'Direct messages': data.directMessages, 'New contacts': data.newContacts, 'Replies with verified links': data.links,
+        'Tracked link opens': data.linkOpens,
         'Conversations needing attention': data.attention, 'Inquiries missing knowledge': data.missingKnowledge,
         'AI calls retained': data.aiCalls, 'AI tokens retained': data.aiTokens }).map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      <div><dt>Tracked-message click rate</dt><dd>{data.clickRate === null ? '—' : `${data.clickRate.toFixed(1)}%`}</dd>
+        <small>{data.clickedMessages} of {data.trackedMessages} tracked messages sent in this range were opened in this range.</small></div>
       <div><dt>Estimated time saved</dt><dd>{data.timeSavedMinutes} min</dd><small>{data.timeSavedFormula}.</small></div>
     </dl>
     <p><small>Last updated {formatDate(data.lastUpdated)}. Metrics use provider-accepted sends in the selected range.</small></p>

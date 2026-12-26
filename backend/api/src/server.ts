@@ -11,6 +11,7 @@ import type { MetaConfig } from './meta/config.js'
 import type { Database } from './sales/db.js'
 import type { createSalesRoutes } from './sales/routes.js'
 import { acceptWebhook, readBody, webhookChallenge } from './sales/webhook.js'
+import { openSalesLink } from './sales/tracked-links.js'
 
 export type ApiErrorEvent = Readonly<{
   event: 'meta_authorization_failed'
@@ -28,6 +29,7 @@ type ApiDependencies = Readonly<{
   corsAllowedOrigins?: readonly string[]
   errorLogger?: ApiErrorLogger
   sales?: ReturnType<typeof createSalesRoutes>
+  salesLinks?: Database
   instagramWebhook?: { db: Database; config: MetaConfig }
 }>
 
@@ -63,6 +65,20 @@ export function createApiRequestHandler(dependencies?: ApiDependencies) {
     }
 
     const path = new URL(request.url ?? '/', 'http://localhost')
+    const salesLink = /^\/api\/sales-links\/([^/]+)$/.exec(path.pathname)
+    if (salesLink && dependencies?.salesLinks && (request.method === 'GET' || request.method === 'HEAD')) {
+      const { headers } = request
+      const prefetch = [headers['sec-purpose'], headers.purpose].some(value => /prefetch|preview/i.test(String(value ?? '')))
+      const crawler = /bot|crawler|spider|facebookexternalhit|facebot|meta-externalagent|linkpreview/i.test(headers['user-agent'] ?? '')
+      try {
+        const destination = await openSalesLink(dependencies.salesLinks, salesLink[1], request.method === 'GET' && !prefetch && !crawler)
+        if (!destination) return sendError(response, 404, 'SALES_LINK_NOT_FOUND', 'Link unavailable', requestId)
+        response.writeHead(302, { Location: destination, 'Referrer-Policy': 'no-referrer' }).end()
+      } catch {
+        return sendError(response, 503, 'SALES_LINK_UNAVAILABLE', 'Link temporarily unavailable', requestId)
+      }
+      return
+    }
     if (path.pathname === '/api/webhooks/instagram' && dependencies?.instagramWebhook) {
       const { db, config } = dependencies.instagramWebhook
       if (request.method === 'GET') {

@@ -9,7 +9,8 @@ import { purgeSalesData } from './retention.js'
 
 const config = parseMetaConfig(process.env)
 const db = new Pool({ connectionString: parseDatabaseConfig(process.env).url, connectionTimeoutMillis: 5000 })
-const options = { db, meta: createMetaClient(config), encryptionKey: config.tokenEncryptionKey, accounts: allowedAccounts(process.env) }
+const options = { db, meta: createMetaClient(config), encryptionKey: config.tokenEncryptionKey, accounts: allowedAccounts(process.env),
+  trackingOrigin: new URL(config.redirectUri).origin }
 const model = openAiSalesModel(process.env)
 let running = true
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => { running = false })

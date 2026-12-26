@@ -114,9 +114,10 @@ export function createSalesRoutes(options: {
         const { rows: [summary] } = await db.query<{
           handled: number; links: number; commentReplies: number; directMessages: number; newContacts: number
           attention: number; missingKnowledge: number; aiCalls: number; aiTokens: number
+          trackedMessages: number; clickedMessages: number; linkOpens: number; timeSavedMinutes: number
           pending: number; processing: number; failed: number; review: number
         }>(`select
-          (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT'
+          (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null
             and ($2::timestamptz is null or a.sent_at >= $2)) as handled,
           (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null
             and a.final_text like '%https://%' and ($2::timestamptz is null or a.sent_at >= $2)) as links,
@@ -128,6 +129,18 @@ export function createSalesRoutes(options: {
             on (i.workspace_id,i.id)=(a.workspace_id,a.inquiry_id)
             where a.workspace_id=$1 and a.state='SENT' and i.kind='DM'
             and ($2::timestamptz is null or a.sent_at >= $2)) as "directMessages",
+          (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT'
+            and ($2::timestamptz is null or a.sent_at >= $2) and exists (
+              select 1 from sales_tracked_links l where (l.workspace_id,l.action_id)=(a.workspace_id,a.id))) as "trackedMessages",
+          (select count(distinct a.id)::int from sales_link_opens o join sales_tracked_links l on l.id=o.link_id
+            join reply_actions a on (a.workspace_id,a.id)=(l.workspace_id,l.action_id)
+            where l.workspace_id=$1 and a.state='SENT' and ($2::timestamptz is null or (o.opened_at >= $2 and a.sent_at >= $2))) as "clickedMessages",
+          (select count(*)::int from sales_link_opens o join sales_tracked_links l on l.id=o.link_id
+            join reply_actions a on (a.workspace_id,a.id)=(l.workspace_id,l.action_id)
+            where l.workspace_id=$1 and a.state='SENT' and ($2::timestamptz is null or o.opened_at >= $2)) as "linkOpens",
+          (select coalesce(sum(case a.type when 'PRIVATE_REPLY' then 2 when 'DM_REPLY' then 3 else 0 end),0)::int from reply_actions a
+            where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null and a.actor_clerk_user_id is null
+            and ($2::timestamptz is null or a.sent_at >= $2)) as "timeSavedMinutes",
           (select count(*)::int from contacts where workspace_id=$1
             and ($2::timestamptz is null or first_seen_at >= $2)) as "newContacts",
           (select count(*)::int from sales_conversations where workspace_id=$1 and state in ('MERCHANT_REVIEW_REQUIRED','DELIVERY_FAILED','HUMAN_HANDLING')) as attention,
@@ -145,8 +158,8 @@ export function createSalesRoutes(options: {
         return {
           ...summary,
           range,
-          timeSavedMinutes: summary.commentReplies * 2 + summary.directMessages * 3,
-          timeSavedFormula: '2 minutes per successful comment reply + 3 minutes per successful direct message',
+          timeSavedFormula: '2 minutes per automated private reply to a comment + 3 minutes per automated direct message accepted by Meta',
+          clickRate: summary.trackedMessages ? 100 * summary.clickedMessages / summary.trackedMessages : null,
           queue: { pending: summary.pending + summary.review, processing: summary.processing, failed: summary.failed },
           lastUpdated: new Date().toISOString(),
           readiness: await readiness(workspace),

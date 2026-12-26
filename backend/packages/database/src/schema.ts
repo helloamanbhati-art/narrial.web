@@ -459,3 +459,19 @@ export const salesInquiries = pgTable('sales_inquiries', {
   index('sales_inquiries_queue').on(table.state, table.createdAt),
   index('sales_inquiries_history').on(table.workspaceId, table.conversationId, table.occurredAt),
 ])
+
+export const salesTrackedLinks = pgTable('sales_tracked_links', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workspaceId: uuid('workspace_id').notNull(),
+  actionId: uuid('action_id').notNull(),
+  destination: text('destination').notNull(),
+}, table => [
+  unique('sales_tracked_links_action_destination').on(table.workspaceId, table.actionId, table.destination),
+  foreignKey({ name: 'sales_tracked_links_action_fk', columns: [table.workspaceId, table.actionId], foreignColumns: [replyActions.workspaceId, replyActions.id] }).onDelete('cascade'),
+])
+
+export const salesLinkOpens = pgTable('sales_link_opens', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  linkId: uuid('link_id').notNull().references(() => salesTrackedLinks.id, { onDelete: 'cascade' }),
+  openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [index('sales_link_opens_link_time_idx').on(table.linkId, table.openedAt)])

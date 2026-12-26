@@ -5,6 +5,7 @@ import { freshnessMs, knowledge } from './catalog.js'
 import { transaction, type Database, type Db } from './db.js'
 import { generateDecision, type SalesModel } from './model.js'
 import { salesPromptVersion } from './instructions.js'
+import { salesUrls, trackReplyLinks } from './tracked-links.js'
 
 type MetaDelivery = Pick<ReturnType<typeof createMetaClient>, 'getSalesComment' | 'sendSalesMessage'>
 type Inquiry = { id: string; workspace_id: string; conversation_id: string; receipt_id: string; kind: 'COMMENT' | 'DM';
@@ -128,7 +129,7 @@ async function trustedReply(client: Db, event: Inquiry, claim: Claim, conversati
       if (!rowCount) return false
     }
   }
-  return [...claim.final_text.matchAll(/(?:https?:\/\/|www\.)[^\s<>]+/gi)].every(([url]) => urls.has(url))
+  return [...claim.final_text.matchAll(salesUrls)].every(([url]) => urls.has(url))
 }
 
 export function validEditedReply(text: string, original: string) {
@@ -136,7 +137,7 @@ export function validEditedReply(text: string, original: string) {
     (text === original || ['Hi! ', 'Hello! ', 'Thanks for asking! ', 'नमस्ते! '].some(greeting => text === greeting + original))
 }
 
-export async function deliverSalesReply(options: { db: Database; meta: MetaDelivery; encryptionKey: Uint8Array; accounts: ReadonlySet<string> }): Promise<boolean> {
+export async function deliverSalesReply(options: { db: Database; meta: MetaDelivery; encryptionKey: Uint8Array; accounts: ReadonlySet<string>; trackingOrigin: string }): Promise<boolean> {
   const { db, meta } = options
   // A crash after this durable claim is ambiguous. A stale claim is never sent again.
   const { rows: [claim] } = await db.query<Claim>(`update reply_actions a set state='CLAIMED',attempts=a.attempts+1,claimed_at=now(),updated_at=now()
@@ -180,7 +181,8 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
             ciphertext: connection.encrypted_access_token, initializationVector: connection.initialization_vector,
             authenticationTag: connection.authentication_tag, keyVersion: 1 }, options.encryptionKey)
         } catch { /* Missing or unreadable credentials are surfaced in the inbox. */ }
-        outcome = token ? await sendEligible(meta, current, event, claim, token) : fail('META_REAUTH_REQUIRED')
+        outcome = token ? await sendEligible(meta, current, event, token,
+          () => trackReplyLinks(client, event.workspace_id, claim.id, claim.final_text, options.trackingOrigin)) : fail('META_REAUTH_REQUIRED')
       }
     }
     const status = outcome.status === 'RETRYABLE_FAILURE' && claim.attempts >= 3 ? 'PERMANENT_FAILURE' : outcome.status
@@ -198,7 +200,7 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
   return true
 }
 
-async function sendEligible(meta: MetaDelivery, current: Conversation & {customer: string}, event: Inquiry, claim: Claim, token: string): Promise<SalesSendResult> {
+async function sendEligible(meta: MetaDelivery, current: Conversation & {customer: string}, event: Inquiry, token: string, prepareText: () => Promise<string>): Promise<SalesSendResult> {
   if (event.kind === 'DM' && Date.now() - +new Date(event.occurred_at) >= 24 * hour) {
     return { status: 'PERMANENT_FAILURE', code: 'DM_WINDOW_CLOSED' }
   }
@@ -211,8 +213,9 @@ async function sendEligible(meta: MetaDelivery, current: Conversation & {custome
         +new Date(comment.time) > Date.now() + 60_000) return { status: 'PERMANENT_FAILURE', code: 'COMMENT_INELIGIBLE' }
     } catch { return { status: 'PERMANENT_FAILURE', code: 'COMMENT_UNVERIFIABLE' } }
   }
+  const text = await prepareText()
   return meta.sendSalesMessage({ account: current.account_id, customer: current.customer,
-    recipient: event.kind === 'COMMENT' ? event.provider_id : current.customer, kind: event.kind, token, text: claim.final_text })
+    recipient: event.kind === 'COMMENT' ? event.provider_id : current.customer, kind: event.kind, token, text })
 }
 
 export async function recoverSalesClaims(db: Db) {

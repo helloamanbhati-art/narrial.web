@@ -6,7 +6,7 @@ Narrial remains one repository but produces three independent deployable service
 |---|---|---|---|---|
 | Frontend | `frontend` | `npm run build:frontend` | Static files | `https://narrial.in` |
 | API backend | `backend/api` | `npm run build:backend` | `npm run start:backend` | `https://api-dev.narrial.in` |
-| Worker | `backend/worker` | `npm run build:worker` | `npm run start:worker` | No public domain |
+| Sales worker | `backend/api` | `npm run build:backend` | `npm run start:sales-worker` | No public domain |
 
 ## Frontend
 
@@ -63,26 +63,24 @@ npm run db:migrate
 
 Do not run migrations concurrently from multiple API replicas.
 
-## Worker
+## Sales worker
 
-The worker uses `REDIS_URL` and has no public HTTP domain. Deploy it separately from the API so queue load cannot affect OAuth or webhook traffic.
+Run `npm run start:sales-worker` as a persistent background service (for example, a Render Background Worker). Use `backend/api/Dockerfile` with that command override. Set `DATABASE_URL` to the same PostgreSQL database as the API. Give both services the same Meta configuration and token encryption key, including the exact public API callback in `META_INSTAGRAM_REDIRECT_URI`. The sales worker uses the callback origin for `/api/sales-links/{id}` redirects.
 
-```sh
-docker build -f backend/worker/Dockerfile -t narrial-worker .
-```
+Set `NARRIAL_SALES_SEND_ACCOUNTS` on both services for approved sending accounts. An empty list disables provider sends. For model-assisted sales, configure `OPENAI_API_KEY` and `NARRIAL_SALES_OPENAI_MODEL` on the worker and set the model-readiness configuration on the API to match if it advertises model availability. Test `/api/webhooks/instagram` and a tracked-link route through the same public API origin.
 
-The current worker foundation reports queue health and exits; enable its long-running job processor before deploying it as a persistent production service.
+`npm run start:worker` checks the separate BullMQ foundation via `REDIS_URL`. Instagram sales jobs are persisted in PostgreSQL and consumed by `start:sales-worker`.
 
 ## Deployment order
 
-1. Provision PostgreSQL and Redis.
+1. Provision PostgreSQL and confirm connectivity for the API and sales worker.
 2. Configure backend secrets in the hosting provider.
 3. Apply migrations once.
 4. Deploy the API and verify `/health`.
 5. Build and deploy the frontend with its two public variables.
 6. Point DNS and verify HTTPS.
 7. Test Clerk sign-in and Instagram authorization.
-8. Deploy the worker after its persistent processor is enabled.
+8. Start the sales worker with provider sends disabled, verify its logs and queue processing, and obtain approval before enabling a controlled tester account.
 
 ## Vercel monorepo setup
 

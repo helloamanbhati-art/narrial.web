@@ -12,7 +12,7 @@ import { createApiServer } from '../server.js'
 import { defaultBusiness, parseProduct } from './catalog.js'
 import { decide, type SalesInput } from './decision.js'
 import type { Database } from './db.js'
-import { generateDecision } from './model.js'
+import { generateDecision, openAiSalesModel } from './model.js'
 import { deliverSalesReply, processSalesInquiry } from './pipeline.js'
 import { purgeSalesData } from './retention.js'
 import { createSalesRoutes } from './routes.js'
@@ -129,12 +129,13 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     return Response.json({ id: path.split('/').at(-1), media: { id: media }, from: { id: customer }, timestamp: commentTime, text: commentText })
   })
   const meta = createMetaClient(config, fetchMeta)
-  const delivery = { db, meta, encryptionKey: config.tokenEncryptionKey, accounts: new Set([account]) }
+  const trackingOrigin = new URL(config.redirectUri).origin
+  const delivery = { db, meta, encryptionKey: config.tokenEncryptionKey, accounts: new Set([account]), trackingOrigin }
   const routes = createSalesRoutes({ ...delivery, authorizer, identityResolver, connections, aiConfigured: true,
     meta: { getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
       mediaType: 'VIDEO', permalink: 'https://www.instagram.com/reel/example/', publishedAt: commentTime }] }) } })
   const server = createApiServer({ identityResolver, instagramAuthorization: { authorize: vi.fn() },
-    sales: routes, instagramWebhook: { db, config } })
+    sales: routes, salesLinks: db, instagramWebhook: { db, config } })
   try {
     await new Promise<void>((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject))
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -181,10 +182,23 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect(await deliverSalesReply(delivery)).toBe(true)
     expect(await deliverSalesReply(delivery)).toBe(false)
     expect(posts).toEqual([[expect.stringMatching(new RegExp(account + '/messages$')), {
-      recipient: { comment_id: '17900000000000001' }, message: { text: expect.stringContaining(purchase) },
+      recipient: { comment_id: '17900000000000001' }, message: { text: expect.stringContaining(`${trackingOrigin}/api/sales-links/`) },
     }]])
     expect(posts[0][1].message.text).toContain('₹1,250')
     expect(posts[0][1].message.text).not.toContain('other.example.com')
+    const sentLink = new URL(posts[0][1].message.text.split('\n').at(-1)!)
+    const click = (headers?: HeadersInit, method = 'GET') => fetch(base + sentLink.pathname, { method, headers, redirect: 'manual' })
+    expect(await json(await api('summary'))).toMatchObject({ linkOpens: 0, trackedMessages: 1, clickedMessages: 0, clickRate: 0 })
+    expect((await click({ 'User-Agent': 'facebookexternalhit/1.1' })).status).toBe(302)
+    expect((await click({ 'Sec-Purpose': 'prefetch' })).status).toBe(302)
+    expect((await click(undefined, 'HEAD')).status).toBe(302)
+    for (let count = 0; count < 2; count++) {
+      const redirect = await fetch(base + sentLink.pathname + '?next=https://unapproved.example.com', { redirect: 'manual' })
+      expect(redirect.status).toBe(302)
+      expect(redirect.headers.get('Location')).toBe(purchase)
+    }
+    expect((await fetch(base + '/api/sales-links/00000000-0000-4000-8000-000000000000', { redirect: 'manual' })).status).toBe(404)
+    expect(await json(await api('summary', undefined, other, 'other'))).toMatchObject({ linkOpens: 0, clickRate: null })
     await json(await webhook(dm('followup', 'What about black?', start + 1000)))
     await processSalesInquiry(db)
     await deliverSalesReply(delivery)
@@ -201,6 +215,10 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
       directMessages: 1,
       newContacts: 1,
       timeSavedMinutes: 5,
+      linkOpens: 2,
+      trackedMessages: 1,
+      clickedMessages: 1,
+      clickRate: 100,
       range: '24h',
       queue: { pending: 0, processing: 0, failed: 0 },
     })
@@ -253,9 +271,30 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     const takenOver = await json<{ paused: boolean; messages: { kind: string }[] }>(await api(`conversations/${thread.id}`))
     expect(takenOver.paused).toBe(true)
     expect(takenOver.messages.filter(message => message.kind === 'HUMAN')).toHaveLength(1)
+    await json(await api(`conversations/${thread.id}/control`, { action: 'resume' }))
+    await json(await api('automation', { enabled: true }))
+    const askNaturally = 'Might I find out if your shop could help me get this pair?'
+    const callModel = vi.fn<typeof fetch>(async (_url, request) => {
+      const context = JSON.parse(JSON.parse(String(request?.body)).input)
+      const choice = context.candidates.find((candidate: SalesDecision) => candidate.intent === 'buying_interest')
+      expect(choice?.reply_text).toContain(purchase)
+      return Response.json({ status: 'completed', usage: { total_tokens: 131 },
+        output: [{ content: [{ type: 'output_text', text: JSON.stringify(choice) }] }] })
+    })
+    const model = openAiSalesModel({ OPENAI_API_KEY: 'fixture', NARRIAL_SALES_OPENAI_MODEL: 'fixture' }, callModel)
+    await json(await webhook(dm('model-reply', askNaturally, start + 8000)))
+    expect(await processSalesInquiry(db, model)).toBe(true)
+    expect(await deliverSalesReply(delivery)).toBe(true)
+    expect(callModel).toHaveBeenCalledTimes(1)
+    expect(posts.at(-1)?.[1]).toMatchObject({ recipient: { id: customer }, message: { text: expect.stringContaining('/api/sales-links/') } })
+    expect(await json(await api('summary'))).toMatchObject({ aiCalls: 1, aiTokens: 131 })
+    await pg.query(`insert into contacts (workspace_id,connection_id,external_user_id,first_seen_at,last_seen_at)
+      values ($1,$2,'legacy-fixture',now()-interval '500 days',now()-interval '500 days')`, [workspace, connection])
     await pg.query(`update webhook_receipts set expires_at=now()-interval '1 day' where workspace_id=$1`, [workspace])
     await purgeSalesData(db)
-    expect(await json(await api('summary'))).toMatchObject({ handled: 0 })
+    expect(await json(await api('summary'))).toMatchObject({ handled: 0, linkOpens: 0, clickRate: null })
+    expect((await click()).status).toBe(404)
+    expect((await pg.query(`select external_user_id from contacts where external_user_id='legacy-fixture'`)).rows).toHaveLength(1)
     await json(await webhook(comment()))
     expect(await processSalesInquiry(db)).toBe(false)
   } finally {

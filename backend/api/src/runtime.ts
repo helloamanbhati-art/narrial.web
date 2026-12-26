@@ -48,7 +48,7 @@ export function createApiRuntime(environment: NodeJS.ProcessEnv = process.env) {
   const sales = createSalesRoutes({ db: pool, authorizer, identityResolver, connections: connectionStore, meta: metaClient,
     encryptionKey: metaConfig.tokenEncryptionKey, accounts: allowedAccounts(environment), aiConfigured: Boolean(openAiSalesModel(environment)) })
   const dependencies = { identityResolver, instagramAuthorization, instagramCallback, instagramStatus, currentWorkspace, corsAllowedOrigins,
-    sales, instagramWebhook: { db: pool, config: metaConfig } }
+    sales, salesLinks: pool, instagramWebhook: { db: pool, config: metaConfig } }
   const server = createApiServer(dependencies)
   const requestHandler = createApiRequestHandler(dependencies)
 
