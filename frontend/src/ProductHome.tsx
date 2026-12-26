@@ -5,10 +5,11 @@ import { bootstrapWorkspace, disconnectInstagramConnection, getCurrentWorkspace,
 import { InstagramConnectionCard, type ConnectionState } from './InstagramConnectionCard'
 import { InstagramProfileBuilder, type ProfileBuildState } from './InstagramProfileBuilder'
 import { clearInstagramConnectionIntent, hasInstagramConnectionIntent } from './connection-intent'
+import { SalesWorkspace } from './SalesWorkspace'
 
 const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
 type Range = typeof ranges[number]
-export type WorkspacePage = 'home' | 'automations' | 'stats'
+export type WorkspacePage = 'home' | 'automations' | 'stats' | 'catalog' | 'inbox'
 type AutomationItem = { id: string; name: string; keyword: string; post: string; live: boolean }
 type AutomationFilter = 'all' | 'live' | 'paused'
 
@@ -43,7 +44,7 @@ export function WorkspaceRail({ connection }: { connection: InstagramConnection 
 }
 
 function Sidebar({ collapsed, page, profile, connection, workspace, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; connection: InstagramConnection | null; workspace: Workspace | null; onPageChange: (page: WorkspacePage) => void }) {
-  const links = [[Home, 'Home', 'home'], [Zap, 'Automations', 'automations'], [UsersRound, 'Contacts', null], [BarChart3, 'Stats', 'stats']] as const
+  const links = [[Home, 'Home', 'home'], [Plus, 'Catalog & knowledge', 'catalog'], [UsersRound, 'Inbox', 'inbox'], [Zap, 'Automations', 'automations'], [BarChart3, 'Stats', 'stats']] as const
   return <aside className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'Narrial workspace'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => <button className={page === target ? 'is-active' : ''} type="button" aria-current={page === target ? 'page' : undefined} onClick={() => target && onPageChange(target)} key={label}><Icon /><span>{label}</span></button>)}</nav><div className="dash-sidebar-bottom"><section className="dash-queue" aria-label="Automation queue"><header><i />All caught up <b>0</b></header><div><span><Check /></span><p><strong>Queue is empty</strong><small>New DMs will appear here</small></p></div></section><section className="dash-plan" aria-label="Plan usage"><header><strong>Free plan</strong><span>0% used</span></header><p>Contacts <span><b>0</b> / 2,000</span></p></section>{profile && <div className="dash-user" aria-label="Signed-in user account"><span>Signed in as</span>{profile}</div>}</div></aside>
 }
 
@@ -171,5 +172,21 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
     }
   }
 
-  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}`} aria-label="Narrial workspace"><WorkspaceRail connection={connection} /><Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} onPageChange={setPage} /><main className="dash-main"><button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>{page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error} profile={businessProfile} profileState={profileState} profileError={profileError} onConnect={connectInstagram} onDisconnect={disconnectInstagram} onRetryProfile={retryInstagramProfile} /> : page === 'automations' ? <AutomationsScreen /> : <StatsScreen />}</main></div>
+  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}${workspace ? ' dash-workspace--sales' : ''}`} aria-label="Narrial workspace">
+    <WorkspaceRail connection={connection} />
+    <Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} onPageChange={setPage} />
+    <main className="dash-main">
+      <button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>
+      {workspace ? <>
+        {page === 'home' && <div className="dash-content">
+          <InstagramConnectionCard workspace={workspace} connection={connection} state={connectionState} error={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} />
+          {connection?.state === 'ACTIVE' && !connection.requiresReauthorization &&
+            <InstagramProfileBuilder connection={connection} profile={businessProfile} state={profileState} error={profileError} onRetry={retryInstagramProfile} />}
+        </div>}
+        <SalesWorkspace key={workspace.id} page={page} workspace={workspace} getToken={getToken} />
+      </> : page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error}
+          profile={businessProfile} profileState={profileState} profileError={profileError} onConnect={connectInstagram} onDisconnect={disconnectInstagram} onRetryProfile={retryInstagramProfile} />
+        : page === 'automations' ? <AutomationsScreen /> : page === 'stats' ? <StatsScreen /> : <p role="status">{error ?? 'Loading workspace…'}</p>}
+    </main>
+  </div>
 }

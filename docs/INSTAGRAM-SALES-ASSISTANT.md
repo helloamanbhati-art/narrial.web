@@ -1,0 +1,61 @@
+# Instagram sales assistant
+
+The catalog, inbox and automation screens use the existing Clerk workspace session. PostgreSQL stores the webhook receipt, conversation and queued inquiry in one transaction. A persistent sales worker stores the decision and a unique reply action before calling Meta. An ambiguous send stays out of the retry queue for merchant review.
+
+## HTTP API
+
+Merchant routes are relative to `/api/workspaces/{workspaceId}/sales/`. Requests use the Clerk bearer token. Mutations use JSON. Responses use `{ data }` or the existing structured error envelope. Shared catalog and decision types live in `backend/packages/contracts/src/sales.ts`.
+
+| Screen | Method and path | Request or response |
+| --- | --- | --- |
+| Home and Stats | `GET summary` | Replies sent, replies with links, conversations needing attention, missing knowledge and retained AI usage |
+| Catalog | `GET catalog?q=&offset=&archived=` | Up to 50 products with revision and verification time |
+| Catalog | `POST catalog`, `POST catalog/{id}` | Catalog input plus `verified` and, for edits, the current `version` |
+| Catalog | `POST catalog/import`, `POST catalog/{id}/archive` | An array of up to 50 product objects, or an empty archive request |
+| Knowledge | `GET knowledge`, `POST knowledge` | Settings and policies. Writes accept `{ business, policies: { shipping, delivery, return, exchange, payment, faq } }`. Enter the FAQ question on its first line. |
+| Mapping | `GET media`, `POST media/mapping` | Recent media from the connected account. Writes replace a mapping with `{ mediaId, productIds }`. |
+| Inbox | `GET conversations?state=&offset=`, `GET conversations/{id}?offset=` | Conversation status, messages, drafts, product evidence and delivery outcomes |
+| Inbox | `POST inquiries/{id}/review` | `{ action: "approve", text }` or `{ action: "reject" }`. A supported greeting may be added to a grounded draft. |
+| Inbox | `POST conversations/{id}/control`, `POST conversations/{id}/delete` | `{ action: "pause" | "resume" | "resolve" }` or owner-only `{ confirmed: true }` for local deletion |
+| Automation | `GET automation`, `POST automation` | Readiness and current state. Writes accept `{ enabled }`. |
+| Automation | `POST preview` | `{ text, mediaId? }` returns a deterministic decision without dispatching a message. |
+
+Meta sends verification and notifications to `/api/webhooks/instagram`. The callback verifies the exact request bytes. Private replies address the comment ID and expire seven days after comment creation. DM responses address the messaging sender’s Instagram-scoped ID and expire 24 hours after the customer’s message. [Meta webhook setup](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup) · [Meta private replies](https://developers.facebook.com/documentation/instagram-platform/private-replies)
+
+## Catalog import
+
+Paste an array of merchant-supplied product records. Imports are validated in one transaction. The price is a numeric amount in the supplied currency. Variants inherit the product URL and price when the variant fields are null. Stock is explicit for each variant. Reverify manually sourced catalog facts after seven days or when they change.
+
+```json
+[
+  {
+    "sku": "REEF-1",
+    "name": "Reef sandal",
+    "category": "footwear",
+    "description": "Summer sandal",
+    "currency": "INR",
+    "price": 1250,
+    "availability": "in_stock",
+    "url": "https://shop.example.com/products/reef",
+    "source": "Merchant inventory",
+    "verified": false,
+    "images": [],
+    "attributes": { "style": "casual" },
+    "variants": [
+      { "sku": "REEF-BLACK-8", "size": "8", "color": "black", "shade": "", "price": null, "availability": "in_stock", "url": null }
+    ]
+  }
+]
+```
+
+## Authorized tester checklist
+
+1. Obtain live-test approval. Use an isolated Instagram professional account with one authorized tester sending the inquiry. Confirm the existing Unified Login app has the appropriate test access, permissions and `comments` and `messages` account subscriptions to the callback. Missing Meta settings require separate approval. [Unified Login setup](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started)
+2. Apply the Drizzle migrations in the approved test database with `npm run db:migrate`. Build with `npm run build:backend`. Run `npm run start:sales-worker` as a persistent process with the API runtime environment and the same PostgreSQL database. The API image includes the compiled worker.
+3. Set `NARRIAL_SALES_SEND_ACCOUNTS` to the approved test professional account ID on both services. Leave workspace automation off and **Review each reply before sending** selected. The test works without a model key. Optional model use requires `OPENAI_API_KEY` and `NARRIAL_SALES_OPENAI_MODEL` on the worker.
+4. Connect Instagram through existing onboarding. Add a verified product with ₹1,250, stock, a black variant and the exact HTTPS purchase URL. Map the test Reel to it. Preview “Price?” with the Reel ID.
+5. Have the tester comment “Price?” on the test Reel. Inspect and approve the draft in Narrial’s Inbox. On the tester’s Instagram, confirm exactly one private reply appeared in the inbox or message requests. Open the link and confirm the product page.
+6. Have the same tester reply “What about black?” in the DM. Within 24 hours, inspect and approve the follow-up. Confirm it refers to the original product and black variant, reaches the same tester and appears as sent in Narrial. Confirm Home records both replies.
+7. Take over the conversation and confirm any later inquiry stays in review. For an **Unknown** delivery, compare the Instagram thread against the attempt in Narrial. Remove the test account from the sending list when the test is complete.
+
+The model selects among server-rendered, grounded responses. Merchant tone and preferences guide selection. The first release supports recent account media and organic text conversations. Dashboard usage shows persisted call and token counts. Link totals count sent replies containing links.

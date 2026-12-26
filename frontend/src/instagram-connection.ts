@@ -26,7 +26,7 @@ export type InstagramBusinessProfile = {
 
 type TokenProvider = () => Promise<string | null>
 
-async function authenticatedRequest<T>(path: string, getToken: TokenProvider, init?: RequestInit): Promise<T> {
+export async function authenticatedRequest<T>(path: string, getToken: TokenProvider, init?: RequestInit): Promise<T> {
   const token = await getToken()
   if (!token) throw new Error('Your session has expired. Please sign in again.')
   const response = await fetch(`${getApiBaseUrl()}${path}`, {

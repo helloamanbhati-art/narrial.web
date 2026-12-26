@@ -1,0 +1,29 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, expect, it, vi } from 'vitest'
+import { salesApi } from './sales-api'
+import { SalesWorkspace } from './SalesWorkspace'
+
+const workspace = { id: '2a000000-0000-4000-8000-000000000001', name: 'Fixture shop', role: 'OWNER' as const }
+const getToken = async () => 'test-token'
+afterEach(() => vi.unstubAllGlobals())
+
+it('shows an explicit loading state before workspace activity loads', () => {
+  const html = renderToStaticMarkup(<SalesWorkspace page="inbox" workspace={workspace} getToken={getToken} />)
+  expect(html).toContain('Instagram inbox')
+  expect(html).toContain('role="status"')
+  expect(html).toContain('Loading')
+})
+
+it('uses authenticated workspace catalog and review routes and surfaces API errors', async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json({ error: { message: 'Keep verified content intact.' } }, { status: 422 }))
+  vi.stubGlobal('fetch', fetcher)
+  const client = salesApi(workspace, getToken)
+  expect(await client.get('catalog?q=sandal')).toEqual([])
+  await expect(client.post('inquiries/test/review', { action: 'approve', text: 'Modified price' })).rejects.toThrow('Keep verified')
+  expect(fetcher.mock.calls[0][0]).toMatch(new RegExp(`/api/workspaces/${workspace.id}/sales/catalog\\?q=sandal$`))
+  expect(fetcher.mock.calls[1][0]).toMatch(/\/sales\/inquiries\/test\/review$/)
+  expect(fetcher.mock.calls[1][1]).toMatchObject({ method: 'POST',
+    headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' } })
+})

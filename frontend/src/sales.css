@@ -1,0 +1,29 @@
+.sales-panel { padding: clamp(1rem, 3vw, 2rem); max-width: 112rem; }
+.dash-workspace--sales .dash-queue, .dash-workspace--sales .dash-plan { display: none; }
+.sales-heading, .sales-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.sales-heading { justify-content: space-between; margin-bottom: 1rem; }
+.sales-panel h1, .sales-panel h2 { margin: 0; }
+.sales-panel h2 { font-size: 1rem; }
+.sales-panel button, .sales-panel input, .sales-panel select, .sales-panel textarea {
+  color: inherit; background: #fff; border: 1px solid #cccbd6; border-radius: .55rem; padding: .55rem .7rem; font: inherit; max-width: 100%;
+}
+.sales-panel button { cursor: pointer; }
+.sales-panel button:disabled { opacity: .55; cursor: default; }
+.sales-panel button[aria-pressed=true] { border-color: #5544ba; background: #efedff; }
+.sales-panel :focus-visible { outline: 2px solid #5544ba; outline-offset: 2px; }
+.sales-controls { border: 0; padding: 0; margin: 0; min-width: 0; }
+.sales-form, .sales-form label, .sales-actions > label { display: grid; gap: .4rem; }
+.sales-form { gap: .9rem; margin: .65rem 0; }
+.sales-form button { justify-self: start; }
+.sales-form .sales-check, .sales-actions .sales-check { display: flex; align-items: center; gap: .45rem; }
+.sales-grid, .sales-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: 1rem; min-width: 0; }
+.sales-panel fieldset:not(.sales-controls) { border: 1px solid #dddce7; border-radius: .6rem; }
+.sales-card, .sales-summary > div { border: 1px solid #e0dfea; border-radius: .75rem; background: #fff; padding: 1rem; margin: .55rem 0; overflow-wrap: anywhere; }
+.sales-summary dd { font-weight: 650; font-size: 1.5rem; margin: 0; }
+.sales-inbox { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); gap: 1rem; }
+.sales-thread { display: grid; text-align: left; width: 100%; margin: .4rem 0; }
+.sales-thread span, .sales-panel small { color: #555368; }
+.sales-message { border-top: 1px solid #e0dfea; margin-top: .8rem; padding-top: .8rem; }
+.sales-message p, .sales-panel [role=status] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sales-panel [role=alert] { color: #a51d36; }
+@media (max-width: 760px) { .sales-inbox { grid-template-columns: minmax(0, 1fr); } }
