@@ -5,6 +5,7 @@ import { App } from './App'
 import { getClerkPublishableKey } from './auth-config'
 import './styles.css'
 import './dashboard-home.css'
+import './stats-screen.css'
 
 const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)
 const clerkPublishableKey = getClerkPublishableKey(

@@ -9,6 +9,7 @@ import { SalesWorkspace } from './SalesWorkspace'
 import { salesApi } from './sales-api'
 import { AutomationsScreen as AutomationManagementScreen } from './AutomationsScreen'
 import { ContactsScreen } from './ContactsScreen'
+import { StatsScreen } from './StatsScreen'
 
 const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
 type Range = typeof ranges[number]
@@ -98,15 +99,6 @@ function HomeScreen({ range, setRange, workspace, connection, connectionState, e
 
 function AutomationsScreen() {
   return <><header className="dash-topbar auto-topbar"><div><h1>Automations</h1></div><button className="dash-primary" type="button"><Plus />New automation</button></header><div className="auto-content"><section className="auto-toolbar" aria-label="Automation controls"><div className="auto-tabs"><button type="button" aria-pressed="true">All <span>0</span></button><button type="button" aria-pressed="false">Live <span>0</span></button><button type="button" aria-pressed="false">Paused <span>0</span></button></div><div className="auto-tools"><label><span className="sr-only">Search automations</span><input placeholder="Search name, keyword or post" disabled /></label></div></section><section className="auto-starter"><div><header><strong>Conversation starter</strong></header><p>Greet everyone who opens a DM with quick-reply buttons.</p></div><button className="auto-setup" type="button">Set up starter</button></section><section className="auto-table" aria-label="Automations"><div className="auto-table-head"><span>Automation</span><span>Status · last modified</span><span>Hits</span><span>Clicks</span><span>Click rate</span><span>7 days</span></div><div className="auto-empty"><strong>No automations yet</strong><p>Create your first automation to start replying to customers.</p></div></section></div></>
-}
-
-function ZeroChart({ label }: { label: string }) {
-  return <svg className="stats-main-chart" viewBox="0 0 1120 330" role="img" aria-label={label}><line x1="24" x2="1112" y1="302" y2="302" /></svg>
-}
-
-function StatsScreen() {
-  const [range, setRange] = useState<Range>('24 hours')
-  return <><header className="dash-topbar stats-topbar"><div><h1>Stats</h1></div><div className="stats-ranges" aria-label="Analytics time range">{[...ranges].reverse().map(item => <button type="button" aria-pressed={range === item} onClick={() => setRange(item)} key={item}>{item}</button>)}</div></header><div className="stats-content"><section className="stats-overview" aria-label="Analytics overview">{['Messages', 'Clicks', 'New contacts', 'Click rate', 'Follows'].map(label => <article key={label}><header><span>{label}</span></header><strong>{label === 'Click rate' ? '0.0%' : '0'}</strong><p>No activity</p></article>)}</section><section className="stats-chart-card"><header><div><h2>DMs vs clicks</h2><p>Every message sent and every link opened, hour by hour</p></div></header><ZeroChart label="DMs and clicks over the selected period" /></section><section className="stats-secondary"><article><h2>Follows</h2><strong>0</strong><p>No activity</p></article><article><h2>Click rate</h2><strong>0.0%</strong><p>No activity</p></article></section></div></>
 }
 
 export function ProductHome({ profile, initialPage = 'home', initialError = null, getToken = async () => null }: { profile?: ReactNode; initialPage?: WorkspacePage; initialError?: string | null; getToken?: () => Promise<string | null> }) {

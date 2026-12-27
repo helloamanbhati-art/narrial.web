@@ -5,6 +5,7 @@ import { salesApi, type SalesApi } from './sales-api'
 import { DashboardHome, type DashboardSummary, type MetricRange } from './DashboardHome'
 import { AutomationsScreen, type AutomationListItem } from './AutomationsScreen'
 import { ContactsScreen } from './ContactsScreen'
+import { StatsScreen } from './StatsScreen'
 import './sales.css'
 
 type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfigured: boolean }
@@ -80,12 +81,13 @@ export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageCha
 
   if (page === 'inbox') return <ContactsScreen />
 
+  if (page === 'stats') return <StatsDashboard api={api} revision={revision} onRetry={() => reload(value => value + 1)} />
+
   return <section className="sales-panel" aria-label="Instagram sales assistant" aria-busy={busy}>
     <div className="sales-heading"><h1>{({ home: 'Sales overview', catalog: 'Catalog & knowledge', inbox: 'Instagram inbox', automations: 'Sales automation', stats: 'Sales activity' })[page]}</h1>
       <button type="button" onClick={() => reload(value => value + 1)}>Refresh</button></div>
     {message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
     <fieldset disabled={busy} className="sales-controls">
-      {page === 'stats' && <Overview api={api} revision={revision} />}
       {page === 'catalog' && <Catalog api={api} revision={revision} write={write} owner={owner} />}
     </fieldset>
   </section>
@@ -121,27 +123,12 @@ function HomeOverview({ api, revision, workspace, setup, onPageChange, onRetry }
     onPageChange={page => onPageChange(page)} />
 }
 
-function Overview({ api, revision }: { api: SalesApi; revision: number }) {
+function StatsDashboard({ api, revision, onRetry }: { api: SalesApi; revision: number; onRetry: () => void }) {
   const [range, setRange] = useState<MetricRange>('7d')
   const result = useSalesRead<DashboardSummary>(api, `summary?range=${range}`, revision)
-  const ranges: readonly [MetricRange, string][] = [['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']]
-  return <><div className="sales-range" aria-label="Analytics date range">{ranges.map(([value, text]) =>
-    <button type="button" aria-pressed={range === value} onClick={() => setRange(value)} key={value}>{text}</button>)}</div>
-    <Read result={result}>{data => <>
-    <dl className="sales-summary">
-      {Object.entries({ 'Successful replies': data.handled, 'Private replies to comments': data.commentReplies,
-        'Direct messages': data.directMessages, 'New contacts': data.newContacts, 'Replies with verified links': data.links,
-        'Tracked link opens': data.linkOpens,
-        'Conversations needing attention': data.attention, 'Inquiries missing knowledge': data.missingKnowledge,
-        'AI calls retained': data.aiCalls, 'AI tokens retained': data.aiTokens }).map(([label, value]) =>
-        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-      <div><dt>Tracked-message click rate</dt><dd>{data.clickRate === null ? '—' : `${data.clickRate.toFixed(1)}%`}</dd>
-        <small>{data.clickedMessages} of {data.trackedMessages} tracked messages sent in this range were opened in this range.</small></div>
-      <div><dt>Estimated time saved</dt><dd>{data.timeSavedMinutes} min</dd><small>{data.timeSavedFormula}.</small></div>
-    </dl>
-    <p><small>Last updated {formatDate(data.lastUpdated)}. Metrics use provider-accepted sends in the selected range.</small></p>
-    {!!data.readiness.missing.length && <ul>{data.readiness.missing.map(item => <li key={item}>{item}</li>)}</ul>}
-  </>}</Read></>
+  const summary = result.data?.range === range ? result.data : undefined
+  return <StatsScreen summary={summary} range={range} onRangeChange={setRange}
+    loading={summary === undefined && !result.error} error={result.error} onRetry={onRetry} />
 }
 
 function Availability({ value, onChange }: { value: CatalogInput['availability']; onChange: (value: CatalogInput['availability']) => void }) {
