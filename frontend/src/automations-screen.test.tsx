@@ -28,11 +28,11 @@ describe('Narrial automations screen', () => {
     expect(filterAutomations(automations, 'paused', 'hello')).toEqual([])
   })
 
-  it('filters new automation options by category and search text', () => {
-    expect(filterAutomationOptions('', 'popular')).toHaveLength(4)
-    expect(filterAutomationOptions('keyword', 'all').map(item => item.id)).toEqual(['messages'])
-    expect(filterAutomationOptions('', 'ai').map(item => item.id)).toEqual(['flow'])
-    expect(filterAutomationOptions('missing automation', 'all')).toEqual([])
+  it('filters new automation options by category', () => {
+    expect(filterAutomationOptions('popular')).toHaveLength(4)
+    expect(filterAutomationOptions('all')).toHaveLength(4)
+    expect(filterAutomationOptions('ai').map(item => item.id)).toEqual(['flow'])
+    expect(filterAutomationOptions('templates').map(item => item.id)).toEqual(['comments', 'stories', 'messages'])
   })
 
   it('renders an accessible, data-driven automation selector', () => {
@@ -40,7 +40,9 @@ describe('Narrial automations screen', () => {
 
     expect(markup).toContain('role="dialog"')
     expect(markup).toContain('aria-modal="true"')
-    expect(markup).toContain('Search automations')
+    expect(markup).toContain('aria-label="Automation categories"')
+    expect(markup).not.toContain('type="search"')
+    expect(markup).not.toContain('Not sure where to start?')
     expect(markup).toContain('Post &amp; Reel Comments')
     expect(markup).toContain('Story Replies')
     expect(markup).toContain('Incoming Messages')

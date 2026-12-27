@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { useEffect, useRef, useState, type ComponentType } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
   Blocks,
   Flame,
   LayoutTemplate,
-  Search,
   Sparkles,
   WandSparkles,
   X,
@@ -59,10 +58,8 @@ export const automationOptions: AutomationOption[] = [
   },
 ]
 
-export function filterAutomationOptions(query: string, category: AutomationCategory = 'popular') {
-  const normalized = query.trim().toLowerCase()
-  return automationOptions.filter(option => option.categories.includes(category)
-    && (!normalized || `${option.title} ${option.description} ${option.trigger} ${option.action}`.toLowerCase().includes(normalized)))
+export function filterAutomationOptions(category: AutomationCategory) {
+  return automationOptions.filter(option => option.categories.includes(category))
 }
 
 const categories: { id: AutomationCategory; label: string; icon: ComponentType<{ 'aria-hidden'?: boolean }> }[] = [
@@ -134,17 +131,17 @@ function ConfigurationHandoff({ option, onBack, onContinue }: { option: Automati
 
 export function AutomationSelectionModal({ onClose, onSelect }: { onClose: () => void; onSelect?: (option: AutomationOptionId) => void }) {
   const dialog = useRef<HTMLElement>(null)
-  const search = useRef<HTMLInputElement>(null)
-  const [query, setQuery] = useState('')
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const activeCategoryButton = useRef<HTMLButtonElement>(null)
   const [category, setCategory] = useState<AutomationCategory>('popular')
   const [selected, setSelected] = useState<AutomationOption | null>(null)
-  const filtered = useMemo(() => filterAutomationOptions(query, category), [category, query])
+  const options = filterAutomationOptions(category)
 
   useEffect(() => {
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    search.current?.focus()
+    closeButton.current?.focus()
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') return onClose()
       if (event.key !== 'Tab' || !dialog.current) return
@@ -166,24 +163,35 @@ export function AutomationSelectionModal({ onClose, onSelect }: { onClose: () =>
   const currentCategory = categories.find(item => item.id === category)?.label ?? 'Automations'
   return <div className="automation-dialog-backdrop" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose()}>
     <section ref={dialog} className={`automation-dialog automation-selection-dialog${selected ? ' is-configuring' : ''}`} role="dialog" aria-modal="true" aria-labelledby="new-automation-title">
-      <button className="automation-dialog-close" type="button" aria-label="Close new automation dialog" onClick={onClose}><X /></button>
+      <button ref={closeButton} className="automation-dialog-close" type="button" aria-label="Close new automation dialog" onClick={onClose}><X /></button>
       {selected ? <ConfigurationHandoff option={selected} onBack={() => {
         setSelected(null)
-        window.requestAnimationFrame(() => search.current?.focus())
+        window.requestAnimationFrame(() => activeCategoryButton.current?.focus())
       }} onContinue={onSelect && (() => {
         onSelect(selected.id)
         onClose()
       })} /> : <>
         <aside className="automation-dialog-sidebar" aria-label="Automation library">
-          <label className="automation-dialog-search"><Search aria-hidden="true" /><span className="sr-only">Search automations</span><input ref={search} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search automations" /></label>
-          <nav aria-label="Automation categories">{categories.map(({ id, label, icon: Icon }) => <button className={category === id ? 'is-active' : ''} type="button" aria-current={category === id ? 'page' : undefined} onClick={() => setCategory(id)} key={id}><Icon aria-hidden={true} /><span>{label}</span></button>)}</nav>
-          <div className="automation-sidebar-tip"><Sparkles aria-hidden="true" /><span><strong>Not sure where to start?</strong><small>Choose a trigger and Narrial will guide the rest.</small></span></div>
+          <nav aria-label="Automation categories">
+            {categories.map(({ id, label, icon: Icon }) => {
+              const isActive = category === id
+              return <button
+                key={id}
+                ref={isActive ? activeCategoryButton : null}
+                className={isActive ? 'is-active' : undefined}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => setCategory(id)}
+              >
+                <Icon aria-hidden={true} /><span>{label}</span>
+              </button>
+            })}
+          </nav>
         </aside>
         <main className="automation-dialog-content">
-          <header><span className="automation-dialog-kicker">Automation library</span><h2 id="new-automation-title">{query ? 'Search results' : currentCategory}</h2><p>{query ? `Matching “${query}” across ${currentCategory.toLowerCase()}.` : 'Choose how a customer starts the conversation.'}</p></header>
-          <div className="automation-options-grid" key={`${category}-${query}`}>
-            {filtered.map(option => <AutomationCard option={option} onSelect={setSelected} key={option.id} />)}
-            {!filtered.length && <div className="automation-options-empty" role="status"><Search /><strong>No automations found</strong><p>Try another search or browse all triggers.</p><button type="button" onClick={() => { setQuery(''); setCategory('all'); search.current?.focus() }}>View all triggers</button></div>}
+          <header><span className="automation-dialog-kicker">Automation library</span><h2 id="new-automation-title">{currentCategory}</h2><p>Choose how a customer starts the conversation.</p></header>
+          <div className="automation-options-grid" key={category}>
+            {options.map(option => <AutomationCard option={option} onSelect={setSelected} key={option.id} />)}
           </div>
         </main>
       </>}
