@@ -45,12 +45,13 @@ function Read<T>({ result, children }: { result: { data?: T; error: string }; ch
 
 type Write = (path: string, body: unknown, refresh?: boolean) => Promise<boolean>
 
-export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageChange = () => {} }: {
+export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageChange = () => {}, onNewAutomation = () => onPageChange('automations') }: {
   page: SalesPage
   workspace: Workspace
   getToken: () => Promise<string | null>
   homeSetup?: ReactNode
   onPageChange?: (page: SalesPage) => void
+  onNewAutomation?: () => void
 }) {
   const api = useMemo(() => salesApi(workspace, getToken), [workspace, getToken])
   const [revision, reload] = useState(0)
@@ -75,7 +76,8 @@ export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageCha
     } finally { setBusy(false) }
   }
   if (page === 'home') return <section className="sales-panel sales-panel--home" aria-label="Instagram sales assistant">
-    <HomeOverview api={api} revision={revision} workspace={workspace} setup={homeSetup} onPageChange={onPageChange} onRetry={() => reload(value => value + 1)} />
+    <HomeOverview api={api} revision={revision} workspace={workspace} setup={homeSetup} onPageChange={onPageChange}
+      onNewAutomation={onNewAutomation} onRetry={() => reload(value => value + 1)} />
   </section>
 
   if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner}
@@ -127,12 +129,20 @@ function AutomationDashboard({ api, revision, write, owner, saving, saveError, o
     onToggle={owner && data?.ready ? item => { void toggleAutomation(item) } : undefined} />
 }
 
-function HomeOverview({ api, revision, workspace, setup, onPageChange, onRetry }: { api: SalesApi; revision: number; workspace: Workspace; setup?: ReactNode; onPageChange: (page: SalesPage) => void; onRetry: () => void }) {
+function HomeOverview({ api, revision, workspace, setup, onPageChange, onNewAutomation, onRetry }: {
+  api: SalesApi
+  revision: number
+  workspace: Workspace
+  setup?: ReactNode
+  onPageChange: (page: SalesPage) => void
+  onNewAutomation: () => void
+  onRetry: () => void
+}) {
   const [range, setRange] = useState<MetricRange>('7d')
   const result = useSalesRead<DashboardSummary>(api, `summary?range=${range}`, revision)
   return <DashboardHome workspace={workspace} summary={result.data} range={range} onRangeChange={setRange} setup={setup}
     loading={result.data === undefined && !result.error} error={result.error} onRetry={onRetry}
-    onPageChange={page => onPageChange(page)} />
+    onPageChange={onPageChange} onNewAutomation={onNewAutomation} />
 }
 
 function StatsDashboard({ api, revision, onRetry }: { api: SalesApi; revision: number; onRetry: () => void }) {

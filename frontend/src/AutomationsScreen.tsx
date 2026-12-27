@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ellipsis, Filter, Globe2, Plus, Search, Zap } from 'lucide-react'
 import { AutomationSelectionModal, type AutomationOptionId } from './AutomationSelectionModal'
 
@@ -62,6 +62,7 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
   const [query, setQuery] = useState('')
   const [showStatusFilter, setShowStatusFilter] = useState(false)
   const [showNewAutomation, setShowNewAutomation] = useState(false)
+  const closeNewAutomation = useCallback(() => setShowNewAutomation(false), [])
   const visibleItems = useMemo(() => filterAutomationList(items, filter, query), [filter, items, query])
   const counts = useMemo(() => ({
     all: items.length,
@@ -78,7 +79,7 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
   return <>
     <header className="dash-topbar automation-topbar">
       <div><Zap aria-hidden="true" /><h1>Automations</h1></div>
-      <button className="automation-new-button" type="button" onClick={() => setShowNewAutomation(true)}><Plus />New automation</button>
+      <button className="automation-new-button" type="button" aria-haspopup="dialog" onClick={() => setShowNewAutomation(true)}><Plus />New automation</button>
     </header>
 
     <div className="automations-page">
@@ -119,7 +120,7 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
         {!loading && !visibleItems.length && <div className="automation-empty"><span><Zap /></span><strong>{items.length ? 'No matching automations' : 'No automations yet'}</strong><p>{items.length ? 'Try another search or status filter.' : 'Create your first automation to start replying to customers.'}</p><button type="button" onClick={items.length ? clearFilters : () => setShowNewAutomation(true)}>{items.length ? 'Clear filters' : 'Create automation'}</button></div>}
       </section>
     </div>
-    {showNewAutomation && <AutomationSelectionModal onClose={() => setShowNewAutomation(false)} onSelect={onCreateAutomation} />}
+    {showNewAutomation && <AutomationSelectionModal onClose={closeNewAutomation} onSelect={onCreateAutomation} />}
     {publishedName && onDismissPublished && <PublishSuccessDialog name={publishedName} onClose={onDismissPublished} />}
   </>
 }

@@ -188,12 +188,12 @@ export function AutomationSelectionModal({ onClose, onSelect }: { onClose: () =>
             })}
           </nav>
         </aside>
-        <main className="automation-dialog-content">
+        <div className="automation-dialog-content">
           <header><span className="automation-dialog-kicker">Automation library</span><h2 id="new-automation-title">{currentCategory}</h2><p>Choose how a customer starts the conversation.</p></header>
           <div className="automation-options-grid" key={category}>
             {options.map(option => <AutomationCard option={option} onSelect={setSelected} key={option.id} />)}
           </div>
-        </main>
+        </div>
       </>}
     </section>
   </div>

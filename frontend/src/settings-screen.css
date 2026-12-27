@@ -1,7 +1,7 @@
 .dash-topbar.settings-topbar {
   height: 72px;
   padding-inline: 54px 24px;
-  background: #fff;
+  background: var(--d-bg);
 }
 
 .settings-topbar h1 {
@@ -12,13 +12,13 @@
 }
 
 .settings-shell {
-  --settings-border: #e2e8e5;
-  --settings-muted: #59635f;
-  --settings-accent: #146449;
+  --settings-border: var(--d-border);
+  --settings-muted: var(--d-muted);
+  --settings-accent: var(--d-accent);
   min-height: calc(100vh - 72px);
   display: grid;
   grid-template-columns: clamp(200px, 17vw, 264px) minmax(0, 1fr);
-  background: #f7f9f8;
+  background: var(--d-bg);
 }
 
 .settings-nav {
@@ -27,7 +27,7 @@
   gap: 26px;
   padding: 38px 20px;
   border-right: 1px solid var(--settings-border);
-  background: #fcfdfc;
+  background: var(--d-sidebar);
 }
 
 .settings-nav-group {
@@ -51,7 +51,7 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: #343d39;
+  color: var(--d-text);
   font-weight: 550;
   text-align: left;
 }
@@ -63,10 +63,10 @@
   stroke-width: 1.7;
 }
 
-.dash-workspace .settings-nav button:hover { background: #f0f4f2; }
+.dash-workspace .settings-nav button:hover { background: var(--d-control); }
 .dash-workspace .settings-nav button[aria-current="page"] {
-  border-color: #d5e8de;
-  background: #e8f3ee;
+  border-color: var(--d-border);
+  background: var(--d-accent-bg);
   color: var(--settings-accent);
   font-weight: 700;
 }
@@ -93,7 +93,7 @@
 .settings-rows {
   border: 1px solid var(--settings-border);
   border-radius: 14px;
-  background: #fff;
+  background: var(--d-card);
 }
 
 .settings-row {
@@ -112,8 +112,8 @@
   width: 44px;
   height: 44px;
   border-radius: 10px;
-  background: #f0f5f2;
-  color: #3d5b4e;
+  background: var(--d-control);
+  color: var(--d-accent);
 }
 .settings-row-icon svg { width: 20px; height: 20px; stroke-width: 1.75; }
 .settings-row-copy h3 { margin: 0; font-size: 16px; font-weight: 650; }
@@ -129,12 +129,12 @@
   margin-left: 9px;
   padding: 2px 8px;
   border-radius: 6px;
-  background: #fff1d7;
-  color: #80510d;
+  background: #35291a;
+  color: #f3cc8e;
   font-size: 12px;
   font-weight: 650;
 }
-.settings-email span.is-verified { background: #e8f3ee; color: var(--settings-accent); }
+.settings-email span.is-verified { background: var(--d-accent-bg); color: var(--settings-accent); }
 
 .dash-workspace .settings-row-action > :is(button:not(.settings-toggle), a) {
   display: inline-flex;
@@ -142,19 +142,19 @@
   justify-content: center;
   min-height: 42px;
   padding: 0 14px;
-  border: 1px solid #e0e6e3;
+  border: 1px solid var(--d-border);
   border-radius: 8px;
-  background: #fff;
-  color: #27332d;
+  background: var(--d-card);
+  color: var(--d-text);
   font-weight: 650;
   text-decoration: none;
 }
-.dash-workspace .settings-row-action > :is(button:not(.settings-toggle), a):hover { background: #f2f6f4; }
+.dash-workspace .settings-row-action > :is(button:not(.settings-toggle), a):hover { background: var(--d-control); }
 .dash-workspace .settings-row-action button:disabled { opacity: .55; cursor: default; }
-.settings-row--danger .settings-row-icon { background: #fdf0ef; color: #a42d32; }
-.dash-workspace .settings-row--danger .settings-row-action a { border-color: #f1dcdc; color: #a42d32; }
-.dash-workspace .settings-row--danger .settings-row-action a:hover { background: #fdf0ef; }
-.settings-row-copy .settings-error { color: #a42d32; }
+.settings-row--danger .settings-row-icon { background: var(--d-error-bg); color: var(--d-error); }
+.dash-workspace .settings-row--danger .settings-row-action a { border-color: var(--d-error-border); color: var(--d-error); }
+.dash-workspace .settings-row--danger .settings-row-action a:hover { background: var(--d-error-bg); }
+.settings-row-copy .settings-error { color: var(--d-error); }
 
 .settings-toggle {
   position: relative;
@@ -176,7 +176,7 @@
   background: #fff;
   transition: transform .18s ease;
 }
-.settings-toggle[aria-checked="true"] { background: var(--settings-accent); }
+.settings-toggle[aria-checked="true"] { background: #237653; }
 .settings-toggle[aria-checked="true"] i { transform: translateX(21px); }
 
 .settings-panel .instagram-connect { height: auto; min-height: 103px; margin: 0; padding: 20px; border: 0; background: transparent; color: var(--d-text); }

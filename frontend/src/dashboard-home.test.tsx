@@ -31,10 +31,12 @@ describe('data-backed dashboard home', () => {
       range="7d"
       onRangeChange={() => {}}
       onPageChange={() => {}}
+      onNewAutomation={() => {}}
       onRetry={() => {}}
     />)
 
     expect(html).toContain('1 automation is')
+    expect(html).toContain('aria-haspopup="dialog"')
     expect(html).toContain('42 <small>min</small>')
     expect(html).toContain('4</strong><svg class="dash-sparkline"')
     expect(html).toContain('14</strong><svg class="dash-sparkline"')

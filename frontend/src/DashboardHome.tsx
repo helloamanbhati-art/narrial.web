@@ -33,12 +33,13 @@ function Metric({ label, value, tone }: { label: string; value: number; tone: st
     </svg></article>
 }
 
-export function DashboardHome({ workspace, summary, range, onRangeChange, onPageChange, setup, loading, error, onRetry }: {
+export function DashboardHome({ workspace, summary, range, onRangeChange, onPageChange, onNewAutomation, setup, loading, error, onRetry }: {
   workspace: Workspace
   summary?: DashboardSummary
   range: MetricRange
   onRangeChange: (range: MetricRange) => void
   onPageChange: (page: 'automations' | 'catalog' | 'stats') => void
+  onNewAutomation: () => void
   setup?: ReactNode
   loading?: boolean
   error?: string
@@ -51,7 +52,7 @@ export function DashboardHome({ workspace, summary, range, onRangeChange, onPage
   const accountName = workspace.name.trim() || 'narrial'
 
   return <>
-    <header className="dash-topbar"><div><span>Home</span></div><button className="dash-primary" type="button" onClick={() => onPageChange('automations')}><Plus />New automation</button></header>
+    <header className="dash-topbar"><div><span>Home</span></div><button className="dash-primary" type="button" aria-haspopup="dialog" onClick={onNewAutomation}><Plus />New automation</button></header>
     <div className="dash-content">
       <section className="dash-welcome"><div><p>Hi {accountName},</p><h1>{summary ? <>{live} {live === 1 ? 'automation is' : 'automations are'} working <span>for you.</span></> : 'Loading your workspace…'}</h1></div>
         <div className="dash-ranges" aria-label="Analytics date range">{ranges.map(([value, label]) => <button type="button" aria-pressed={range === value} onClick={() => onRangeChange(value)} key={value}>{label}</button>)}</div>
