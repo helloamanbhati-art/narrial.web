@@ -8,14 +8,18 @@ import { clearInstagramConnectionIntent, hasInstagramConnectionIntent } from './
 import { SalesWorkspace } from './SalesWorkspace'
 import { salesApi } from './sales-api'
 import { AutomationsScreen as AutomationManagementScreen } from './AutomationsScreen'
-import { AutomationSelectionModal } from './AutomationSelectionModal'
+import { AutomationSelectionModal, type AutomationOptionId } from './AutomationSelectionModal'
 import { ContactsScreen } from './ContactsScreen'
 import { StatsScreen } from './StatsScreen'
 import { SettingsScreen, type SettingsAccount } from './SettingsScreen'
 
 const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
 type Range = typeof ranges[number]
-export type WorkspacePage = 'home' | 'automations' | 'stats' | 'catalog' | 'inbox' | 'settings'
+export type WorkspacePage = 'home' | 'automations' | 'automation-editor' | 'story-editor' | 'stats' | 'catalog' | 'inbox' | 'settings'
+
+function isStoryEditorRoute() {
+  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('automation') === 'story-reply'
+}
 type AutomationItem = { id: string; name: string; keyword: string; post: string; live: boolean }
 type AutomationFilter = 'all' | 'live' | 'paused'
 type QueueSummary = { queue: { pending: number; processing: number; failed: number }; lastUpdated: string }
@@ -118,8 +122,8 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   getToken?: () => Promise<string | null>
 }) {
   const [range, setRange] = useState<Range>('7 days')
-  const [collapsed, setCollapsed] = useState(false)
-  const [page, setPage] = useState<WorkspacePage>(initialPage)
+  const [collapsed, setCollapsed] = useState(() => isStoryEditorRoute() && window.matchMedia('(max-width: 820px)').matches)
+  const [page, setPage] = useState<WorkspacePage>(() => isStoryEditorRoute() ? 'story-editor' : initialPage)
   const [showNewAutomation, setShowNewAutomation] = useState(false)
   const openNewAutomation = () => setShowNewAutomation(true)
   const closeNewAutomation = useCallback(() => setShowNewAutomation(false), [])
@@ -131,6 +135,27 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   const [profileError, setProfileError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(initialError)
   const resumedInstagramIntent = useRef(false)
+
+  const navigate = (target: WorkspacePage) => {
+    if ((target === 'story-editor') !== isStoryEditorRoute()) {
+      const url = new URL(window.location.href)
+      if (target === 'story-editor') url.searchParams.set('automation', 'story-reply')
+      else url.searchParams.delete('automation')
+      window.history.pushState(window.history.state, '', url)
+    }
+    if (target === 'story-editor' && window.matchMedia('(max-width: 820px)').matches) setCollapsed(true)
+    setPage(target)
+  }
+  const createAutomation = (type: AutomationOptionId) => {
+    if (type === 'stories') navigate('story-editor')
+    if (type === 'comments') navigate('automation-editor')
+  }
+
+  useEffect(() => {
+    const restorePage = () => setPage(current => isStoryEditorRoute() ? 'story-editor' : current === 'story-editor' ? 'automations' : current)
+    window.addEventListener('popstate', restorePage)
+    return () => window.removeEventListener('popstate', restorePage)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -220,20 +245,22 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
     }
   }
 
-  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}${workspace ? ' dash-workspace--sales' : ''}`} aria-label="Narrial workspace">
+  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}${workspace ? ' dash-workspace--sales' : ''}${page === 'story-editor' ? ' dash-workspace--story-editor' : ''}`} aria-label="Narrial workspace">
     <WorkspaceRail connection={connection} />
-    <Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} getToken={getToken} onPageChange={setPage} />
+    <Sidebar collapsed={collapsed} page={page === 'story-editor' || page === 'automation-editor' ? 'automations' : page} profile={profile} connection={connection} workspace={workspace} getToken={getToken} onPageChange={navigate} />
     <main className="dash-main">
       <button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>
       {page === 'settings' ? <SettingsScreen account={account} workspace={workspace} connection={connection}
         connectionState={connectionState} connectionError={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : workspace ? <>
-        <SalesWorkspace key={workspace.id} page={page} workspace={workspace} getToken={getToken} onPageChange={setPage} onNewAutomation={openNewAutomation}
+        <SalesWorkspace key={workspace.id} page={page} workspace={workspace} connection={connection} connectionLoading={connectionState === 'loading'} getToken={getToken} onPageChange={navigate} onNewAutomation={openNewAutomation} onCreateAutomation={createAutomation}
           homeSetup={page === 'home' && (connection?.state !== 'ACTIVE' || connection.requiresReauthorization || error) ?
             <InstagramConnectionCard workspace={workspace} connection={connection} state={connectionState} error={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : undefined} />
       </> : page === 'inbox' ? <ContactsScreen /> : page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error}
           profile={businessProfile} profileState={profileState} profileError={profileError} onConnect={connectInstagram} onDisconnect={disconnectInstagram} onRetryProfile={retryInstagramProfile} onNewAutomation={openNewAutomation} />
-        : page === 'automations' ? <AutomationManagementScreen /> : page === 'stats' ? <StatsScreen /> : <p role="status">{error ?? 'Loading workspace…'}</p>}
-      {showNewAutomation && <AutomationSelectionModal onClose={closeNewAutomation} />}
+        : page === 'automations' ? <AutomationManagementScreen onCreateAutomation={createAutomation} /> : page === 'stats' ? <StatsScreen /> : page === 'story-editor' && !error
+          ? <div className="builder-media-skeleton is-story" role="status" aria-label="Loading Instagram account"><i /><i /><i /></div>
+          : <p role="status">{error ?? 'Loading workspace…'}</p>}
+      {showNewAutomation && <AutomationSelectionModal onClose={closeNewAutomation} onSelect={createAutomation} />}
     </main>
   </div>
 }

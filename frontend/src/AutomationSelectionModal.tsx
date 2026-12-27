@@ -35,9 +35,9 @@ export const automationOptions: AutomationOption[] = [
   {
     id: 'stories',
     title: 'Story Replies',
-    description: 'Start conversations when customers reply or react to stories.',
+    description: 'Start a direct conversation when customers reply to your story.',
     categories: ['popular', 'all', 'templates'],
-    trigger: 'A customer replies or reacts to a story',
+    trigger: 'A customer replies to a story',
     action: 'Open a direct conversation with a tailored reply',
   },
   {
@@ -98,8 +98,8 @@ function AutomationIllustration({ type }: { type: AutomationOptionId }) {
   </div>
 }
 
-function AutomationCard({ option, onSelect }: { option: AutomationOption; onSelect: (option: AutomationOption) => void }) {
-  return <button className="automation-option-card" type="button" onClick={() => onSelect(option)} aria-label={`Choose ${option.title}`}>
+function AutomationCard({ option, selected, disabled, onSelect }: { option: AutomationOption; selected: boolean; disabled: boolean; onSelect: (option: AutomationOption) => void }) {
+  return <button className={`automation-option-card${selected ? ' is-selected' : ''}`} type="button" disabled={disabled} onClick={() => onSelect(option)} aria-label={`Choose ${option.title}`}>
     <AutomationIllustration type={option.id} />
     <span className="automation-option-copy"><strong>{option.title}</strong><small>{option.description}</small></span>
     <span className="automation-option-arrow" aria-hidden="true"><ArrowRight /></span>
@@ -135,7 +135,11 @@ export function AutomationSelectionModal({ onClose, onSelect }: { onClose: () =>
   const activeCategoryButton = useRef<HTMLButtonElement>(null)
   const [category, setCategory] = useState<AutomationCategory>('popular')
   const [selected, setSelected] = useState<AutomationOption | null>(null)
+  const [committing, setCommitting] = useState<AutomationOptionId | null>(null)
+  const [closing, setClosing] = useState(false)
+  const pending = useRef<number | null>(null)
   const options = filterAutomationOptions(category)
+  useEffect(() => () => { if (pending.current !== null) window.clearTimeout(pending.current) }, [])
 
   useEffect(() => {
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -160,17 +164,25 @@ export function AutomationSelectionModal({ onClose, onSelect }: { onClose: () =>
     }
   }, [onClose])
 
+  const commit = (id: AutomationOptionId) => {
+    if (!onSelect || pending.current !== null) return
+    setCommitting(id)
+    setClosing(true)
+    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180
+    pending.current = window.setTimeout(() => { onSelect(id); onClose() }, duration)
+  }
+  const choose = (option: AutomationOption) => {
+    if ((option.id === 'comments' || option.id === 'stories') && onSelect) commit(option.id)
+    else setSelected(option)
+  }
   const currentCategory = categories.find(item => item.id === category)?.label ?? 'Automations'
-  return <div className="automation-dialog-backdrop" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose()}>
+  return <div className={`automation-dialog-backdrop${closing ? ' is-closing' : ''}`} role="presentation" onMouseDown={event => event.target === event.currentTarget && !committing && onClose()}>
     <section ref={dialog} className={`automation-dialog automation-selection-dialog${selected ? ' is-configuring' : ''}`} role="dialog" aria-modal="true" aria-labelledby="new-automation-title">
       <button ref={closeButton} className="automation-dialog-close" type="button" aria-label="Close new automation dialog" onClick={onClose}><X /></button>
       {selected ? <ConfigurationHandoff option={selected} onBack={() => {
         setSelected(null)
         window.requestAnimationFrame(() => activeCategoryButton.current?.focus())
-      }} onContinue={onSelect && (() => {
-        onSelect(selected.id)
-        onClose()
-      })} /> : <>
+      }} onContinue={onSelect && (() => commit(selected.id))} /> : <>
         <aside className="automation-dialog-sidebar" aria-label="Automation library">
           <nav aria-label="Automation categories">
             {categories.map(({ id, label, icon: Icon }) => {
@@ -191,7 +203,7 @@ export function AutomationSelectionModal({ onClose, onSelect }: { onClose: () =>
         <div className="automation-dialog-content">
           <header><span className="automation-dialog-kicker">Automation library</span><h2 id="new-automation-title">{currentCategory}</h2><p>Choose how a customer starts the conversation.</p></header>
           <div className="automation-options-grid" key={category}>
-            {options.map(option => <AutomationCard option={option} onSelect={setSelected} key={option.id} />)}
+            {options.map(option => <AutomationCard option={option} selected={committing === option.id} disabled={Boolean(committing)} onSelect={choose} key={option.id} />)}
           </div>
         </div>
       </>}

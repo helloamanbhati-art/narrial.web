@@ -4,7 +4,7 @@ import type { WorkspaceCapability } from '@narrial/domain'
 import type { WorkspaceAuthorizer } from '../auth/workspace-auth.js'
 import type { IdentityResolver } from '../auth/clerk-identity.js'
 import type { InstagramConnectionStore } from '../meta/connection-store.js'
-import type { createMetaClient } from '../meta/meta-client.js'
+import { MetaProviderError, type createMetaClient } from '../meta/meta-client.js'
 import { decryptAccessToken } from '../meta/token-encryption.js'
 import { catalog, inputText, knowledge, saveKnowledge, saveProduct } from './catalog.js'
 import { audit, igId, object, problem, transaction, uuid, type Database } from './db.js'
@@ -30,7 +30,7 @@ export function createSalesRoutes(options: {
   authorizer: WorkspaceAuthorizer
   identityResolver: IdentityResolver
   connections: InstagramConnectionStore
-  meta: Pick<ReturnType<typeof createMetaClient>, 'getBusinessProfile'>
+  meta: Pick<ReturnType<typeof createMetaClient>, 'getBusinessProfile' | 'getActiveStories'>
   encryptionKey: Uint8Array
   accounts: ReadonlySet<string>
   aiConfigured: boolean
@@ -93,6 +93,29 @@ export function createSalesRoutes(options: {
       if (path === 'media') {
         await authorize('CONNECTION_READ')
         const connection = await options.connections.get(workspace)
+        if (url.searchParams.get('kind') === 'stories') {
+          if (connection?.status.state !== 'ACTIVE' || connection.status.requiresReauthorization || !connection.encryptedToken) {
+            problem(409, 'INSTAGRAM_CONNECTION_REQUIRED', 'Connect or reauthorize Instagram to load stories.')
+          }
+          if (!connection.status.grantedScopes.includes('instagram_basic')) {
+            problem(403, 'INSTAGRAM_STORY_PERMISSION', 'Grant Instagram media access to load stories.')
+          }
+          const cursor = url.searchParams.get('after') ?? undefined
+          if (cursor && cursor.length > 2048) problem(422, 'INVALID_MEDIA_CURSOR', 'Refresh stories to restart the gallery.')
+          const accountId = connection.status.externalAccountId
+          const token = decryptAccessToken(connection.encryptedToken, options.encryptionKey)
+          try {
+            return { accountId, ...await options.meta.getActiveStories(accountId, token, cursor) }
+          } catch (error) {
+            if (!(error instanceof MetaProviderError)) throw error
+            const { httpStatus, metaErrorCode } = error.diagnostics
+            if (metaErrorCode === 190) problem(409, 'INSTAGRAM_CONNECTION_REQUIRED', 'Reauthorize Instagram to load stories.')
+            if (httpStatus === 403 || metaErrorCode === 10 || metaErrorCode === 200) {
+              problem(403, 'INSTAGRAM_STORY_PERMISSION', 'Instagram denied story access. Check the connected account’s permissions.')
+            }
+            problem(502, 'INSTAGRAM_STORIES_UNAVAILABLE', 'Instagram could not load stories. Try again.')
+          }
+        }
         const remote = connection?.status.state === 'ACTIVE' && !connection.status.requiresReauthorization && connection.encryptedToken
           ? await options.meta.getBusinessProfile(connection.status.externalAccountId, decryptAccessToken(connection.encryptedToken, options.encryptionKey))
           : null

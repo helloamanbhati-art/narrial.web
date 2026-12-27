@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import type { BusinessSettings, CatalogInput, CatalogProduct, PolicyKind, SalesDecision, Variant } from '../../backend/packages/contracts/src/sales'
-import type { Workspace } from './instagram-connection'
+import type { InstagramConnection, Workspace } from './instagram-connection'
 import { salesApi, type SalesApi } from './sales-api'
 import { DashboardHome, type DashboardSummary, type MetricRange } from './DashboardHome'
 import { AutomationsScreen, type AutomationListItem } from './AutomationsScreen'
 import { ContactsScreen } from './ContactsScreen'
 import { StatsScreen } from './StatsScreen'
 import { readPublishPopup } from './publish-popup'
+import { AutomationEditor } from './AutomationEditor'
+import type { AutomationOptionId } from './AutomationSelectionModal'
 import './sales.css'
 
 type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfigured: boolean }
-type SalesPage = 'home' | 'catalog' | 'inbox' | 'automations' | 'stats'
+type SalesPage = 'home' | 'catalog' | 'inbox' | 'automations' | 'automation-editor' | 'story-editor' | 'stats'
 type MerchantKnowledge = { business: BusinessSettings; policies: { kind: PolicyKind; text: string }[] }
 type Media = { id: string; caption: string | null; permalink: string | null; products: string[] }
 type Thread = { id: string; customer: string | null; product: string | null; state: string; paused: boolean }
@@ -45,13 +47,17 @@ function Read<T>({ result, children }: { result: { data?: T; error: string }; ch
 
 type Write = (path: string, body: unknown, refresh?: boolean) => Promise<boolean>
 
-export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageChange = () => {}, onNewAutomation = () => onPageChange('automations') }: {
+export function SalesWorkspace({ page, workspace, connection = null, connectionLoading = false, getToken, homeSetup,
+  onPageChange = () => {}, onNewAutomation = () => onPageChange('automations'), onCreateAutomation }: {
   page: SalesPage
   workspace: Workspace
+  connection?: InstagramConnection | null
+  connectionLoading?: boolean
   getToken: () => Promise<string | null>
   homeSetup?: ReactNode
   onPageChange?: (page: SalesPage) => void
   onNewAutomation?: () => void
+  onCreateAutomation?: (type: AutomationOptionId) => void
 }) {
   const api = useMemo(() => salesApi(workspace, getToken), [workspace, getToken])
   const [revision, reload] = useState(0)
@@ -75,13 +81,21 @@ export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageCha
       return false
     } finally { setBusy(false) }
   }
+  if (page === 'automation-editor' || page === 'story-editor') {
+    return <AutomationEditor key={page} workspace={workspace} connection={connection} connectionLoading={connectionLoading}
+      type={page === 'story-editor' ? 'STORY_REPLY' : 'COMMENT_TO_DM'} api={api} onBack={() => onPageChange('automations')} />
+  }
+
   if (page === 'home') return <section className="sales-panel sales-panel--home" aria-label="Instagram sales assistant">
     <HomeOverview api={api} revision={revision} workspace={workspace} setup={homeSetup} onPageChange={onPageChange}
       onNewAutomation={onNewAutomation} onRetry={() => reload(value => value + 1)} />
   </section>
 
   if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner}
-    saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} />
+    saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} onCreateAutomation={onCreateAutomation ?? (type => {
+      if (type === 'comments') onPageChange('automation-editor')
+      if (type === 'stories') onPageChange('story-editor')
+    })} />
 
   if (page === 'inbox') return <ContactsScreen />
 
@@ -97,8 +111,9 @@ export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageCha
   </section>
 }
 
-function AutomationDashboard({ api, revision, write, owner, saving, saveError, onRetry }: {
+function AutomationDashboard({ api, revision, write, owner, saving, saveError, onRetry, onCreateAutomation }: {
   api: SalesApi; revision: number; write: Write; owner: boolean; saving: boolean; saveError: string; onRetry: () => void
+  onCreateAutomation: (type: AutomationOptionId) => void
 }) {
   const readiness = useSalesRead<Readiness>(api, 'automation', revision)
   const summary = useSalesRead<DashboardSummary>(api, 'summary?range=7d', revision)
@@ -126,7 +141,7 @@ function AutomationDashboard({ api, revision, write, owner, saving, saveError, o
 
   return <AutomationsScreen items={item ? [item] : []} loading={!data && !readError} error={readError} onRetry={onRetry}
     saving={saving} saveError={saveError} publishedName={publishedName} onDismissPublished={() => setPublishedName(null)}
-    onToggle={owner && data?.ready ? item => { void toggleAutomation(item) } : undefined} />
+    onToggle={owner && data?.ready ? item => { void toggleAutomation(item) } : undefined} onCreateAutomation={onCreateAutomation} />
 }
 
 function HomeOverview({ api, revision, workspace, setup, onPageChange, onNewAutomation, onRetry }: {

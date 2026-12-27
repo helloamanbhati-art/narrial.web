@@ -132,7 +132,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   const trackingOrigin = new URL(config.redirectUri).origin
   const delivery = { db, meta, encryptionKey: config.tokenEncryptionKey, accounts: new Set([account]), trackingOrigin }
   const routes = createSalesRoutes({ ...delivery, authorizer, identityResolver, connections, aiConfigured: true,
-    meta: { getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
+    meta: { getActiveStories: vi.fn(), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
       mediaType: 'VIDEO', permalink: 'https://www.instagram.com/reel/example/', publishedAt: commentTime }] }) } })
   const server = createApiServer({ identityResolver, instagramAuthorization: { authorize: vi.fn() },
     sales: routes, salesLinks: db, instagramWebhook: { db, config } })

@@ -345,6 +345,8 @@
   backdrop-filter: blur(5px);
   animation: automation-backdrop-in .22s ease both;
 }
+.automation-dialog-backdrop.is-closing { opacity: 0; transition: opacity .18s ease; pointer-events: none; }
+.automation-dialog-backdrop.is-closing .automation-selection-dialog { transform: scale(.975); transition: transform .18s ease; }
 .automation-dialog {
   position: relative;
   width: min(440px, 100%);
@@ -452,6 +454,8 @@
 }
 .automation-option-card:is(:hover,:focus-visible) { border-color: var(--d-accent); transform: translateY(-3px); box-shadow: 0 12px 26px rgba(0,0,0,.3); }
 .automation-option-card:active { transform: translateY(-1px) scale(.988); transition-duration: .12s; }
+.automation-option-card.is-selected { border-color: var(--d-accent); transform: scale(.985); box-shadow: 0 0 0 3px color-mix(in srgb,var(--d-accent) 20%,transparent); }
+.automation-option-card:disabled { cursor: wait; opacity: .68; }
 .automation-option-copy { padding: 13px 34px 0 7px; display: flex; flex-direction: column; gap: 5px; }
 .automation-option-copy strong { font-size: 14px; font-weight: 680; letter-spacing: -.01em; }
 .automation-option-copy small { color: var(--d-muted); font-size: 12px; line-height: 1.5; }

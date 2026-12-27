@@ -18,6 +18,33 @@ const allRequiredScopes = [
 ]
 
 describe('Meta OAuth client', () => {
+  it('loads active stories with an authorized cursor and only returns safe media URLs', async () => {
+    const account = '17841400000000000'
+    const mediaUrl = 'https://scontent.cdninstagram.com/story.jpg'
+    const active = new Date(Date.now() - 60_000).toISOString()
+    const expired = new Date(Date.now() - 90_000_000).toISOString()
+    const fetcher = vi.fn().mockResolvedValueOnce(json({
+      data: [
+        { id: '1', media_type: 'IMAGE', media_url: mediaUrl, timestamp: active },
+        { id: '2', media_type: 'VIDEO', media_url: 'https://example.com/video.mp4', thumbnail_url: mediaUrl, timestamp: active },
+        { id: '3', media_type: 'IMAGE', media_url: mediaUrl, timestamp: expired },
+      ],
+      paging: { next: 'https://graph.facebook.com/next', cursors: { after: 'next-page' } },
+    }))
+    const result = await createMetaClient(config, fetcher).getActiveStories(account, 'system-user-token', 'first-page')
+
+    expect(result).toMatchObject({ nextCursor: 'next-page', items: [
+      { id: '1', mediaUrl, thumbnailUrl: mediaUrl, expiresAt: new Date(Date.parse(active) + 86_400_000).toISOString() },
+      { id: '2', mediaUrl: null, thumbnailUrl: mediaUrl },
+    ] })
+    const [request, init] = fetcher.mock.calls[0]
+    const url = new URL(String(request))
+    expect(url.pathname).toBe(`/v27.0/${account}/stories`)
+    expect(url.searchParams.get('after')).toBe('first-page')
+    expect(url.searchParams.has('access_token')).toBe(false)
+    expect(init.headers).toEqual({ Authorization: 'Bearer system-user-token' })
+  })
+
   it('reads and sanitizes the connected business profile and recent content', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(json({
       username: 'narrialai',

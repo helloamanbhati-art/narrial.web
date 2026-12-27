@@ -9,7 +9,7 @@ export type MetaAccount = Readonly<{
   expiresAt: Date | null
 }>
 
-export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture' | 'business_profile' | 'sales_comment'
+export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture' | 'business_profile' | 'sales_comment' | 'stories'
 
 export type InstagramBusinessProfile = Readonly<{
   username: string
@@ -151,6 +151,30 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
         recentMedia,
         analyzedAt: new Date().toISOString(),
       }
+    },
+    async getActiveStories(accountId: string, accessToken: string, after?: string) {
+      if (!/^\d{1,30}$/.test(accountId)) throw new MetaProviderError({ stage: 'stories' })
+      const url = new URL(`${accountId}/stories`, config.graphEndpoint)
+      url.searchParams.set('fields', 'id,media_type,media_url,thumbnail_url,timestamp')
+      url.searchParams.set('limit', '25')
+      if (after) url.searchParams.set('after', after)
+      const page = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${accessToken}` } }, 'stories')
+      if (!Array.isArray(page.data)) throw new MetaProviderError({ stage: 'stories' })
+      const items = page.data.flatMap(item => {
+        if (!isRecord(item)) return []
+        const id = optionalIdentifier(item, 'id')
+        const mediaType = item.media_type
+        if (!id || (mediaType !== 'IMAGE' && mediaType !== 'VIDEO')) return []
+        const publishedAt = safeIsoDate(item.timestamp)
+        const expiresAt = publishedAt ? new Date(Date.parse(publishedAt) + 86_400_000).toISOString() : null
+        if (expiresAt && Date.parse(expiresAt) <= Date.now()) return []
+        const mediaUrl = profilePictureUrl(item.media_url)
+        const thumbnailUrl = mediaType === 'VIDEO' ? profilePictureUrl(item.thumbnail_url) : mediaUrl
+        return [{ id, mediaType, mediaUrl, thumbnailUrl, expiresAt }]
+      })
+      const paging = isRecord(page.paging) ? page.paging : null
+      const cursor = paging?.next && isRecord(paging.cursors) ? boundedString(paging.cursors.after, 2048) : null
+      return { items, nextCursor: cursor === after ? null : cursor }
     },
     async getSalesComment(commentId: string, accessToken: string) {
       const url = new URL(commentId, config.graphEndpoint)
