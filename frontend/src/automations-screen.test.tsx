@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ProductHome, filterAutomations } from './ProductHome'
+import { AutomationSelectionModal, filterAutomationOptions } from './AutomationSelectionModal'
 
 describe('Narrial automations screen', () => {
   it('renders the reference-style management toolbar and empty automation table', () => {
@@ -25,5 +26,24 @@ describe('Narrial automations screen', () => {
     expect(filterAutomations(automations, 'live', '')).toHaveLength(1)
     expect(filterAutomations(automations, 'all', 'sandal')).toEqual([automations[1]])
     expect(filterAutomations(automations, 'paused', 'hello')).toEqual([])
+  })
+
+  it('filters new automation options by category and search text', () => {
+    expect(filterAutomationOptions('', 'popular')).toHaveLength(4)
+    expect(filterAutomationOptions('keyword', 'all').map(item => item.id)).toEqual(['messages'])
+    expect(filterAutomationOptions('', 'ai').map(item => item.id)).toEqual(['flow'])
+    expect(filterAutomationOptions('missing automation', 'all')).toEqual([])
+  })
+
+  it('renders an accessible, data-driven automation selector', () => {
+    const markup = renderToStaticMarkup(<AutomationSelectionModal onClose={() => {}} />)
+
+    expect(markup).toContain('role="dialog"')
+    expect(markup).toContain('aria-modal="true"')
+    expect(markup).toContain('Search automations')
+    expect(markup).toContain('Post &amp; Reel Comments')
+    expect(markup).toContain('Story Replies')
+    expect(markup).toContain('Incoming Messages')
+    expect(markup).toContain('Visual Flow Builder')
   })
 })

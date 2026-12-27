@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Ellipsis, Filter, Globe2, MessageCircleMore, Plus, Search, X, Zap } from 'lucide-react'
+import { Ellipsis, Filter, Globe2, Plus, Search, Zap } from 'lucide-react'
+import { AutomationSelectionModal, type AutomationOptionId } from './AutomationSelectionModal'
 
 export type AutomationStatus = 'draft' | 'live' | 'paused'
 export type AutomationListItem = {
@@ -33,29 +34,6 @@ function Status({ status }: { status: AutomationStatus }) {
   return <span className={`automation-status is-${status}`}><i />{status[0].toUpperCase() + status.slice(1)}</span>
 }
 
-function NewAutomationDialog({ onClose }: { onClose: () => void }) {
-  const closeButton = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    closeButton.current?.focus()
-    const handleKeyDown = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
-
-  return <div className="automation-dialog-backdrop" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose()}>
-    <section className="automation-dialog" role="dialog" aria-modal="true" aria-labelledby="new-automation-title">
-      <button ref={closeButton} className="automation-dialog-close" type="button" aria-label="Close new automation dialog" onClick={onClose}><X /></button>
-      <span className="automation-dialog-icon"><Zap /></span>
-      <h2 id="new-automation-title">Create an automation</h2>
-      <p>Choose how a customer starts the conversation. You can add the message and business rules next.</p>
-      <div className="automation-template-list">
-        <button type="button"><MessageCircleMore /><span><strong>Instagram comments</strong><small>Reply to a comment and continue in DMs</small></span></button>
-        <button type="button"><Globe2 /><span><strong>Direct messages</strong><small>Respond when someone sends a keyword</small></span></button>
-      </div>
-    </section>
-  </div>
-}
-
 function PublishSuccessDialog({ name, onClose }: { name: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -68,12 +46,13 @@ function PublishSuccessDialog({ name, onClose }: { name: string; onClose: () => 
   </dialog>
 }
 
-export function AutomationsScreen({ items = [], loading = false, error = '', onRetry, onToggle, saving = false, saveError, publishedName, onDismissPublished }: {
+export function AutomationsScreen({ items = [], loading = false, error = '', onRetry, onToggle, onCreateAutomation, saving = false, saveError, publishedName, onDismissPublished }: {
   items?: AutomationListItem[]
   loading?: boolean
   error?: string
   onRetry?: () => void
   onToggle?: (item: AutomationListItem) => void
+  onCreateAutomation?: (type: AutomationOptionId) => void
   saving?: boolean
   saveError?: string
   publishedName?: string | null
@@ -140,7 +119,7 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
         {!loading && !visibleItems.length && <div className="automation-empty"><span><Zap /></span><strong>{items.length ? 'No matching automations' : 'No automations yet'}</strong><p>{items.length ? 'Try another search or status filter.' : 'Create your first automation to start replying to customers.'}</p><button type="button" onClick={items.length ? clearFilters : () => setShowNewAutomation(true)}>{items.length ? 'Clear filters' : 'Create automation'}</button></div>}
       </section>
     </div>
-    {showNewAutomation && <NewAutomationDialog onClose={() => setShowNewAutomation(false)} />}
+    {showNewAutomation && <AutomationSelectionModal onClose={() => setShowNewAutomation(false)} onSelect={onCreateAutomation} />}
     {publishedName && onDismissPublished && <PublishSuccessDialog name={publishedName} onClose={onDismissPublished} />}
   </>
 }
