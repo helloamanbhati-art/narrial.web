@@ -4,6 +4,7 @@ import type { Workspace } from './instagram-connection'
 import { salesApi, type SalesApi } from './sales-api'
 import { DashboardHome, type DashboardSummary, type MetricRange } from './DashboardHome'
 import { AutomationsScreen, type AutomationListItem } from './AutomationsScreen'
+import { ContactsScreen } from './ContactsScreen'
 import './sales.css'
 
 type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfigured: boolean }
@@ -77,6 +78,8 @@ export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageCha
 
   if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner} onRetry={() => reload(value => value + 1)} />
 
+  if (page === 'inbox') return <ContactsScreen />
+
   return <section className="sales-panel" aria-label="Instagram sales assistant" aria-busy={busy}>
     <div className="sales-heading"><h1>{({ home: 'Sales overview', catalog: 'Catalog & knowledge', inbox: 'Instagram inbox', automations: 'Sales automation', stats: 'Sales activity' })[page]}</h1>
       <button type="button" onClick={() => reload(value => value + 1)}>Refresh</button></div>
@@ -84,7 +87,6 @@ export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageCha
     <fieldset disabled={busy} className="sales-controls">
       {page === 'stats' && <Overview api={api} revision={revision} />}
       {page === 'catalog' && <Catalog api={api} revision={revision} write={write} owner={owner} />}
-      {page === 'inbox' && <Inbox api={api} revision={revision} write={write} operator={operator} owner={owner} />}
     </fieldset>
   </section>
 }

@@ -7,11 +7,11 @@ const workspace = { id: '2a000000-0000-4000-8000-000000000001', name: 'Fixture s
 const getToken = async () => 'test-token'
 afterEach(() => vi.unstubAllGlobals())
 
-it('shows an explicit loading state before workspace activity loads', () => {
+it('shows the contacts workspace without waiting for sales activity', () => {
   const html = renderToStaticMarkup(<SalesWorkspace page="inbox" workspace={workspace} getToken={getToken} />)
-  expect(html).toContain('Instagram inbox')
-  expect(html).toContain('role="status"')
-  expect(html).toContain('Loading')
+  expect(html).toContain('<h1>Contacts</h1>')
+  expect(html).toContain('Search contacts')
+  expect(html).toContain('@aman.bhati__')
 })
 
 it('offers one consistent persisted-data range selector for Home and Stats', () => {

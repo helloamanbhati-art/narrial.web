@@ -8,6 +8,7 @@ import { clearInstagramConnectionIntent, hasInstagramConnectionIntent } from './
 import { SalesWorkspace } from './SalesWorkspace'
 import { salesApi } from './sales-api'
 import { AutomationsScreen as AutomationManagementScreen } from './AutomationsScreen'
+import { ContactsScreen } from './ContactsScreen'
 
 const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
 type Range = typeof ranges[number]
@@ -209,7 +210,7 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
     }
   }
 
-  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}${workspace ? ' dash-workspace--sales' : ''}`} aria-label="Narrial workspace">
+  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}${workspace ? ' dash-workspace--sales' : ''}${page === 'inbox' ? ' dash-workspace--contacts' : ''}`} aria-label="Narrial workspace">
     <WorkspaceRail connection={connection} />
     <Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} getToken={getToken} onPageChange={setPage} />
     <main className="dash-main">
@@ -218,7 +219,7 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
         <SalesWorkspace key={workspace.id} page={page} workspace={workspace} getToken={getToken} onPageChange={setPage}
           homeSetup={page === 'home' && (connection?.state !== 'ACTIVE' || connection.requiresReauthorization || error) ?
             <InstagramConnectionCard workspace={workspace} connection={connection} state={connectionState} error={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : undefined} />
-      </> : page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error}
+      </> : page === 'inbox' ? <ContactsScreen /> : page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error}
           profile={businessProfile} profileState={profileState} profileError={profileError} onConnect={connectInstagram} onDisconnect={disconnectInstagram} onRetryProfile={retryInstagramProfile} />
         : page === 'automations' ? <AutomationManagementScreen /> : page === 'stats' ? <StatsScreen /> : <p role="status">{error ?? 'Loading workspace…'}</p>}
     </main>
