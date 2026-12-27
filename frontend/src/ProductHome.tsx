@@ -202,7 +202,7 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
     }
   }
 
-  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}${workspace ? ' dash-workspace--sales' : ''}${page === 'inbox' ? ' dash-workspace--contacts' : ''}`} aria-label="Narrial workspace">
+  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}${workspace ? ' dash-workspace--sales' : ''}`} aria-label="Narrial workspace">
     <WorkspaceRail connection={connection} />
     <Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} getToken={getToken} onPageChange={setPage} />
     <main className="dash-main">

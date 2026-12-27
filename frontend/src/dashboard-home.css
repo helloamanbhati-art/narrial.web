@@ -365,66 +365,7 @@
   .automation-switch i { transition: none; }
 }
 
-/* Contacts: spacious CRM list view matching the supplied workspace reference. */
-.dash-workspace--contacts {
-  grid-template-columns: 64px 294px minmax(0, 1fr);
-  --d-bg: #fff;
-  --d-card: #fff;
-  --d-border: #e9eaec;
-  --d-text: #17191d;
-  --d-muted: #8c929b;
-  background: #fff;
-  color: var(--d-text);
-  color-scheme: light;
-}
-.dash-workspace--contacts.dash-workspace--collapsed { grid-template-columns: 64px 0 minmax(0, 1fr); }
-.dash-workspace--contacts .dash-main,
-.dash-workspace--contacts .dash-rail,
-.dash-workspace--contacts .dash-sidebar,
-.dash-workspace--contacts .dash-topbar { background: #fff; color: var(--d-text); }
-.dash-workspace--contacts .dash-rail { border-color: #e3e5e8; }
-.dash-workspace--contacts .dash-active-rail { top: 33px; width: 4px; height: 30px; }
-.dash-workspace--contacts .dash-workspace-logo { width: 44px; height: 44px; margin-top: 20px; }
-.dash-workspace--contacts .dash-workspace-platform { width: 15px; height: 15px; }
-.dash-workspace--contacts .dash-rail-add { width: 40px; height: 40px; margin-top: 12px; }
-.dash-workspace--contacts .dash-help-orb { width: 34px; height: 34px; margin-bottom: 22px; }
-.dash-workspace--contacts .dash-help-orb span { width: 24px; height: 24px; background: #fff; }
-.dash-workspace--contacts .dash-sidebar { padding: 20px 14px 14px; border-color: #eff0f2; background: #fafafa; }
-.dash-workspace--contacts .dash-account { height: 50px; padding: 0 14px; color: #17191d; }
-.dash-workspace--contacts .dash-account strong { font-size: 16px; }
-.dash-workspace--contacts .dash-account small { color: #777d87; font-size: 12px; }
-.dash-workspace--contacts .dash-account svg { width: 15px; height: 15px; }
-.dash-workspace--contacts .dash-nav { margin-top: 13px; gap: 4px; }
-.dash-workspace--contacts .dash-nav button,
-.dash-workspace--contacts .dash-nav a { height: 42px; padding: 0 16px; gap: 13px; border-radius: 12px; color: #444a53; font-size: 15px; }
-.dash-workspace--contacts .dash-nav button svg,
-.dash-workspace--contacts .dash-nav a svg { width: 19px; height: 19px; color: #949ba5; }
-.dash-workspace--contacts .dash-nav button:hover,
-.dash-workspace--contacts .dash-nav a:hover { background: #f1f2f3; }
-.dash-workspace--contacts .dash-nav button.is-active,
-.dash-workspace--contacts .dash-nav a.is-active { border-color: #dfe1e4; background: #fff; color: #111317; box-shadow: 0 2px 5px rgba(18,23,29,.06); }
-.dash-workspace--contacts .dash-nav button.is-active svg,
-.dash-workspace--contacts .dash-nav a.is-active svg { color: #4f6396; }
-.dash-workspace--contacts .dash-nav button b { padding: 3px 8px; font-size: 11px; }
-.dash-workspace--contacts .dash-sidebar-bottom { margin-top: auto; }
-.dash-workspace--contacts .dash-queue { margin: 10px 6px; padding: 17px 16px; border-color: #e5e7e9; border-radius: 14px; background: #f8f8f9; color: #16191d; }
-.dash-workspace--contacts .dash-queue header { font-size: 14px; }
-.dash-workspace--contacts .dash-plan { margin: 10px 6px 15px; padding: 18px 16px; border-color: #e5e7e9; border-radius: 14px; background: #f8f8f9; color: #17191d; }
-.dash-workspace--contacts .dash-plan header,
-.dash-workspace--contacts .dash-plan p { font-size: 13px; }
-.dash-workspace--contacts .dash-plan header strong { font-size: 14px; }
-.dash-workspace--contacts .dash-plan header span,
-.dash-workspace--contacts .dash-plan p { color: #555d68; }
-.dash-workspace--contacts .dash-plan p span b { color: #17191d; }
-.dash-workspace--contacts .dash-plan > i { height: 7px; margin-top: 9px; background: #e4e6e9; }
-.dash-workspace--contacts .dash-plan > i b { height: 7px; background: #24272c; }
-.dash-workspace--contacts .dash-plan button { height: 40px; margin-top: 14px; border-radius: 10px; font-size: 13px; }
-.dash-workspace--contacts .dash-nav--utility { margin-top: 5px; }
-.dash-workspace--contacts .dash-nav--utility button { height: 39px; }
-.dash-workspace--contacts .dash-user { display: none; }
-.dash-workspace--contacts .dash-collapse { top: 41px; left: 377px; color: #9ba1aa; }
-.dash-workspace--contacts.dash-workspace--collapsed .dash-collapse { left: 76px; }
-
+/* Contacts page */
 .contacts-topbar { height: 88px; padding: 0 24px 0 26px; border-color: #f0f1f2; background: #fff; }
 .contacts-topbar > div { gap: 17px; padding-left: 0; }
 .contacts-topbar > div > svg { width: 21px; height: 21px; color: #9ba1a9; stroke-width: 1.7; }
@@ -494,19 +435,7 @@
 .contacts-empty p { margin: 5px 0 14px; font-size: 12px; }
 .contacts-empty button { height: 34px; padding: 0 13px; border: 1px solid #dfe1e4; border-radius: 8px; background: #fff; color: #34383e; font: inherit; font-size: 12px; cursor: pointer; }
 
-@media (max-width: 1100px) {
-  .dash-workspace--contacts { grid-template-columns: 54px 240px minmax(0, 1fr); }
-  .dash-workspace--contacts .dash-collapse { left: 307px; }
-  .dash-workspace--contacts .dash-nav button,
-  .dash-workspace--contacts .dash-nav a { padding-inline: 12px; }
-}
-
 @media (max-width: 820px) {
-  .dash-workspace--contacts { display: block; padding-bottom: 56px; }
-  .dash-workspace--contacts .dash-rail { height: 56px; }
-  .dash-workspace--contacts .dash-sidebar { bottom: 56px; width: 270px; }
-  .dash-workspace--contacts .dash-collapse,
-  .dash-workspace--contacts.dash-workspace--collapsed .dash-collapse { top: 25px; left: 14px; }
   .contacts-topbar { height: 72px; padding: 0 14px 0 54px; }
   .contacts-page { min-height: calc(100vh - 128px); padding-inline: 10px; }
 }

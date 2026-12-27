@@ -13,8 +13,8 @@ describe('contacts screen', () => {
     expect(markup).toContain('@aman.bhati__')
     expect(markup).toContain('Untitled 04.12.26')
     expect(markup).toContain('Not collected yet')
-    expect(markup).toContain('dash-workspace--contacts')
-    expect(markup).toContain('aria-current="page"')
+    expect(markup).toContain('class="dash-workspace" aria-label="Narrial workspace"')
+    expect(markup).toMatch(/<button class="is-active" type="button" aria-current="page">[^]*?<\/svg><span>Contacts<\/span><\/button>/)
   })
 
   it('filters contacts by metadata and collection state', () => {
