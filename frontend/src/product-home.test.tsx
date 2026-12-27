@@ -44,6 +44,12 @@ describe('Narrial product home', () => {
     expect(markup).toContain('aria-label="DMs sent trend: no activity"')
   })
 
+  it('shows AI Agents as coming soon and prevents navigation', () => {
+    const markup = renderToStaticMarkup(<ProductHome />)
+
+    expect(markup).toMatch(/<button class="is-coming-soon" type="button" disabled="" title="Coming soon">.*<span>AI Agents<\/span><b>Soon<\/b><\/button>/)
+  })
+
   it('shows the signed-in user control so the account menu and logout are reachable', () => {
     const markup = renderToStaticMarkup(
       <ProductHome profile={<button type="button">Signed in as Asha</button>} />,
