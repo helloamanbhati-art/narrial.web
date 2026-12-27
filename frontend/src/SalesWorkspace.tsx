@@ -2,14 +2,11 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import type { BusinessSettings, CatalogInput, CatalogProduct, PolicyKind, SalesDecision, Variant } from '../../backend/packages/contracts/src/sales'
 import type { Workspace } from './instagram-connection'
 import { salesApi, type SalesApi } from './sales-api'
+import { DashboardHome, type DashboardSummary, type MetricRange } from './DashboardHome'
 import './sales.css'
 
 type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfigured: boolean }
-type MetricRange = '24h' | '7d' | '30d' | 'all'
-type Summary = { handled: number; links: number; commentReplies: number; directMessages: number; newContacts: number;
-  attention: number; missingKnowledge: number; aiCalls: number; aiTokens: number; timeSavedMinutes: number;
-  linkOpens: number; clickedMessages: number; trackedMessages: number; clickRate: number | null;
-  timeSavedFormula: string; range: MetricRange; lastUpdated: string; readiness: Readiness }
+type SalesPage = 'home' | 'catalog' | 'inbox' | 'automations' | 'stats'
 type MerchantKnowledge = { business: BusinessSettings; policies: { kind: PolicyKind; text: string }[] }
 type Media = { id: string; caption: string | null; permalink: string | null; products: string[] }
 type Thread = { id: string; customer: string | null; product: string | null; state: string; paused: boolean }
@@ -44,10 +41,12 @@ function Read<T>({ result, children }: { result: { data?: T; error: string }; ch
 
 type Write = (path: string, body: unknown, refresh?: boolean) => Promise<boolean>
 
-export function SalesWorkspace({ page, workspace, getToken }: {
-  page: 'home' | 'catalog' | 'inbox' | 'automations' | 'stats'
+export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageChange = () => {} }: {
+  page: SalesPage
   workspace: Workspace
   getToken: () => Promise<string | null>
+  homeSetup?: ReactNode
+  onPageChange?: (page: SalesPage) => void
 }) {
   const api = useMemo(() => salesApi(workspace, getToken), [workspace, getToken])
   const [revision, reload] = useState(0)
@@ -71,12 +70,16 @@ export function SalesWorkspace({ page, workspace, getToken }: {
       return false
     } finally { setBusy(false) }
   }
+  if (page === 'home') return <section className="sales-panel sales-panel--home" aria-label="Instagram sales assistant">
+    <HomeOverview api={api} revision={revision} workspace={workspace} setup={homeSetup} onPageChange={onPageChange} onRetry={() => reload(value => value + 1)} />
+  </section>
+
   return <section className="sales-panel" aria-label="Instagram sales assistant" aria-busy={busy}>
     <div className="sales-heading"><h1>{({ home: 'Sales overview', catalog: 'Catalog & knowledge', inbox: 'Instagram inbox', automations: 'Sales automation', stats: 'Sales activity' })[page]}</h1>
       <button type="button" onClick={() => reload(value => value + 1)}>Refresh</button></div>
     {message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
     <fieldset disabled={busy} className="sales-controls">
-      {(page === 'home' || page === 'stats') && <Overview api={api} revision={revision} />}
+      {page === 'stats' && <Overview api={api} revision={revision} />}
       {page === 'catalog' && <Catalog api={api} revision={revision} write={write} owner={owner} />}
       {page === 'inbox' && <Inbox api={api} revision={revision} write={write} operator={operator} owner={owner} />}
       {page === 'automations' && <Automation api={api} revision={revision} write={write} owner={owner} operator={operator} />}
@@ -84,9 +87,17 @@ export function SalesWorkspace({ page, workspace, getToken }: {
   </section>
 }
 
+function HomeOverview({ api, revision, workspace, setup, onPageChange, onRetry }: { api: SalesApi; revision: number; workspace: Workspace; setup?: ReactNode; onPageChange: (page: SalesPage) => void; onRetry: () => void }) {
+  const [range, setRange] = useState<MetricRange>('7d')
+  const result = useSalesRead<DashboardSummary>(api, `summary?range=${range}`, revision)
+  return <DashboardHome workspace={workspace} summary={result.data} range={range} onRangeChange={setRange} setup={setup}
+    loading={result.data === undefined && !result.error} error={result.error} onRetry={onRetry}
+    onPageChange={page => onPageChange(page)} />
+}
+
 function Overview({ api, revision }: { api: SalesApi; revision: number }) {
   const [range, setRange] = useState<MetricRange>('7d')
-  const result = useSalesRead<Summary>(api, `summary?range=${range}`, revision)
+  const result = useSalesRead<DashboardSummary>(api, `summary?range=${range}`, revision)
   const ranges: readonly [MetricRange, string][] = [['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']]
   return <><div className="sales-range" aria-label="Analytics date range">{ranges.map(([value, text]) =>
     <button type="button" aria-pressed={range === value} onClick={() => setRange(value)} key={value}>{text}</button>)}</div>

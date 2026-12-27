@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom/client'
 import { App } from './App'
 import { getClerkPublishableKey } from './auth-config'
 import './styles.css'
+import './dashboard-home.css'
 
 const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)
 const clerkPublishableKey = getClerkPublishableKey(

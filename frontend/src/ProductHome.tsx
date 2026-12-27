@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { BarChart3, Check, ChevronDown, Home, PanelLeftClose, Plus, UsersRound, Zap } from 'lucide-react'
+import { BarChart3, BookOpen, Bot, Check, ChevronDown, CircleHelp, ContactRound, Download, Gift, Home, PanelLeftClose, Plus, Settings, Sparkles, Zap } from 'lucide-react'
 import { bootstrapWorkspace, disconnectInstagramConnection, getCurrentWorkspace, getInstagramBusinessProfile, getInstagramConnection, startInstagramConnection, type InstagramBusinessProfile, type InstagramConnection, type Workspace } from './instagram-connection'
 import { InstagramConnectionCard, type ConnectionState } from './InstagramConnectionCard'
 import { InstagramProfileBuilder, type ProfileBuildState } from './InstagramProfileBuilder'
@@ -79,8 +79,9 @@ function QueueState({ workspace, getToken }: { workspace: Workspace; getToken: (
 }
 
 function Sidebar({ collapsed, page, profile, connection, workspace, getToken, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; connection: InstagramConnection | null; workspace: Workspace | null; getToken: () => Promise<string | null>; onPageChange: (page: WorkspacePage) => void }) {
-  const links = [[Home, 'Home', 'home'], [Plus, 'Catalog & knowledge', 'catalog'], [UsersRound, 'Inbox', 'inbox'], [Zap, 'Automations', 'automations'], [BarChart3, 'Stats', 'stats']] as const
-  return <aside className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'Narrial workspace'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => <button className={page === target ? 'is-active' : ''} type="button" aria-current={page === target ? 'page' : undefined} onClick={() => target && onPageChange(target)} key={label}><Icon /><span>{label}</span></button>)}</nav><div className="dash-sidebar-bottom">{workspace && <QueueState workspace={workspace} getToken={getToken} />}{profile && <div className="dash-user" aria-label="Signed-in user account"><span>Signed in as</span>{profile}</div>}</div></aside>
+  const links = [[Home, 'Home', 'home'], [Zap, 'Automations', 'automations'], [Bot, 'AI Agents', 'catalog'], [ContactRound, 'Contacts', 'inbox'], [BarChart3, 'Stats', 'stats']] as const
+  const utilities = [[Sparkles, "What's new"], [Settings, 'Settings'], [BookOpen, 'Documentation'], [Download, 'Install app'], [CircleHelp, 'Help and support']] as const
+  return <aside className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'narrial AI'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => <button className={page === target ? 'is-active' : ''} type="button" aria-current={page === target ? 'page' : undefined} onClick={() => onPageChange(target)} key={label}><Icon /><span>{label}</span>{label === 'AI Agents' && <b>New</b>}</button>)}<button type="button" disabled title="Coming soon"><Gift /><span>Refer and earn</span></button></nav><div className="dash-sidebar-bottom">{workspace && <QueueState workspace={workspace} getToken={getToken} />}<nav className="dash-nav dash-nav--utility" aria-label="Support and settings">{utilities.map(([Icon, label]) => <button type="button" disabled title="Coming soon" key={label}><Icon /><span>{label}</span></button>)}</nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div></aside>
 }
 
 function EmptyPerformance() {
@@ -213,12 +214,9 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
     <main className="dash-main">
       <button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>
       {workspace ? <>
-        {page === 'home' && <div className="dash-content">
-          <InstagramConnectionCard workspace={workspace} connection={connection} state={connectionState} error={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} />
-          {connection?.state === 'ACTIVE' && !connection.requiresReauthorization &&
-            <InstagramProfileBuilder connection={connection} profile={businessProfile} state={profileState} error={profileError} onRetry={retryInstagramProfile} />}
-        </div>}
-        <SalesWorkspace key={workspace.id} page={page} workspace={workspace} getToken={getToken} />
+        <SalesWorkspace key={workspace.id} page={page} workspace={workspace} getToken={getToken} onPageChange={setPage}
+          homeSetup={page === 'home' && (connection?.state !== 'ACTIVE' || connection.requiresReauthorization || error) ?
+            <InstagramConnectionCard workspace={workspace} connection={connection} state={connectionState} error={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : undefined} />
       </> : page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error}
           profile={businessProfile} profileState={profileState} profileError={profileError} onConnect={connectInstagram} onDisconnect={disconnectInstagram} onRetryProfile={retryInstagramProfile} />
         : page === 'automations' ? <AutomationsScreen /> : page === 'stats' ? <StatsScreen /> : <p role="status">{error ?? 'Loading workspace…'}</p>}
