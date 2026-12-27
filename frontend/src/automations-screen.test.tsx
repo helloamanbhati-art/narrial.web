@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { ProductHome, filterAutomations } from './ProductHome'
 
 describe('Narrial automations screen', () => {
-  it('renders the management toolbar and an empty automation table', () => {
+  it('renders the reference-style management toolbar and empty automation table', () => {
     const markup = renderToStaticMarkup(<ProductHome initialPage="automations" />)
 
     expect(markup).toContain('<h1>Automations</h1>')
     expect(markup).toContain('Search name, keyword or post')
-    expect(markup).toContain('Conversation starter')
-    expect(markup).toContain('Set up starter')
+    expect(markup).toContain('New automation')
+    expect(markup).toContain('>Draft <span>0</span>')
+    expect(markup).toContain('>Filter</button>')
     expect(markup).toContain('Status · last modified')
     expect(markup).toContain('No automations yet')
     expect(markup).not.toContain('Untitled 04.12.26')

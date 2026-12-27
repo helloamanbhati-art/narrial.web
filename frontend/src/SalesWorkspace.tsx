@@ -3,6 +3,7 @@ import type { BusinessSettings, CatalogInput, CatalogProduct, PolicyKind, SalesD
 import type { Workspace } from './instagram-connection'
 import { salesApi, type SalesApi } from './sales-api'
 import { DashboardHome, type DashboardSummary, type MetricRange } from './DashboardHome'
+import { AutomationsScreen, type AutomationListItem } from './AutomationsScreen'
 import './sales.css'
 
 type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfigured: boolean }
@@ -74,6 +75,8 @@ export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageCha
     <HomeOverview api={api} revision={revision} workspace={workspace} setup={homeSetup} onPageChange={onPageChange} onRetry={() => reload(value => value + 1)} />
   </section>
 
+  if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner} onRetry={() => reload(value => value + 1)} />
+
   return <section className="sales-panel" aria-label="Instagram sales assistant" aria-busy={busy}>
     <div className="sales-heading"><h1>{({ home: 'Sales overview', catalog: 'Catalog & knowledge', inbox: 'Instagram inbox', automations: 'Sales automation', stats: 'Sales activity' })[page]}</h1>
       <button type="button" onClick={() => reload(value => value + 1)}>Refresh</button></div>
@@ -82,9 +85,30 @@ export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageCha
       {page === 'stats' && <Overview api={api} revision={revision} />}
       {page === 'catalog' && <Catalog api={api} revision={revision} write={write} owner={owner} />}
       {page === 'inbox' && <Inbox api={api} revision={revision} write={write} operator={operator} owner={owner} />}
-      {page === 'automations' && <Automation api={api} revision={revision} write={write} owner={owner} operator={operator} />}
     </fieldset>
   </section>
+}
+
+function AutomationDashboard({ api, revision, write, owner, onRetry }: { api: SalesApi; revision: number; write: Write; owner: boolean; onRetry: () => void }) {
+  const readiness = useSalesRead<Readiness>(api, 'automation', revision)
+  const summary = useSalesRead<DashboardSummary>(api, 'summary?range=7d', revision)
+  const data = readiness.data
+  const metrics = summary.data
+  const status = data?.enabled ? 'live' : data?.ready ? 'paused' : 'draft'
+  const item: AutomationListItem | undefined = data ? {
+    id: 'instagram-sales-assistant',
+    name: 'Instagram sales assistant',
+    description: data.ready ? 'Any comment or direct message' : `${data.missing.length} setup ${data.missing.length === 1 ? 'step' : 'steps'} remaining`,
+    status,
+    lastModified: metrics ? `Updated ${new Date(metrics.lastUpdated).toLocaleDateString([], { day: '2-digit', month: 'short' })}` : 'Workspace automation',
+    hits: metrics?.handled ?? 0,
+    clicks: metrics?.linkOpens ?? 0,
+    clickRate: metrics?.clickRate ?? 0,
+    image: '/instagram-logo.png',
+  } : undefined
+  const readError = readiness.error || summary.error
+  return <AutomationsScreen items={item ? [item] : []} loading={!data && !readError} error={readError} onRetry={onRetry}
+    onToggle={owner && data?.ready ? () => { void write('automation', { enabled: !data.enabled }) } : undefined} />
 }
 
 function HomeOverview({ api, revision, workspace, setup, onPageChange, onRetry }: { api: SalesApi; revision: number; workspace: Workspace; setup?: ReactNode; onPageChange: (page: SalesPage) => void; onRetry: () => void }) {
