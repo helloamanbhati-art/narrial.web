@@ -1,6 +1,6 @@
 import { Archive, ArrowLeft, ArrowRight, BriefcaseBusiness, Camera, ChartNoAxesCombined, Check, ChevronDown, CirclePlus, EllipsisVertical, Heart, House, ImageIcon, Menu, MessageCircle, Mic, Phone, Plus, RotateCcw, Search, Send, Settings, Smile, SquarePen, Store, Tag, UsersRound, Video, WandSparkles, X } from 'lucide-react'
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion'
-import { Show, SignInButton, SignUpButton, UserButton, useAuth } from '@clerk/react'
+import { Show, SignInButton, SignUpButton, UserButton, useAuth, useClerk, useUser } from '@clerk/react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import reelTile from './assets/reel-tile.png'
@@ -18,8 +18,17 @@ import { rememberInstagramConnection } from './connection-intent'
 
 function SignedInProductHome() {
   const { getToken } = useAuth()
+  const { user } = useUser()
+  const clerk = useClerk()
   const search = typeof window === 'undefined' ? '' : window.location.search
-  return <ProductHome profile={<UserButton showName />} initialError={getInstagramCallbackError(search)} getToken={getToken} />
+  return <ProductHome profile={<UserButton showName />} account={{
+    name: user?.fullName ?? undefined,
+    email: user?.primaryEmailAddress?.emailAddress,
+    emailVerified: user?.primaryEmailAddress?.verification?.status === 'verified',
+    manage: () => clerk.openUserProfile(),
+    signOut: () => clerk.signOut(),
+  }}
+    initialError={getInstagramCallbackError(search)} getToken={getToken} />
 }
 
 const team = {

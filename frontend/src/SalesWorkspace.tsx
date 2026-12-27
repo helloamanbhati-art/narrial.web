@@ -6,6 +6,7 @@ import { DashboardHome, type DashboardSummary, type MetricRange } from './Dashbo
 import { AutomationsScreen, type AutomationListItem } from './AutomationsScreen'
 import { ContactsScreen } from './ContactsScreen'
 import { StatsScreen } from './StatsScreen'
+import { readPublishPopup } from './publish-popup'
 import './sales.css'
 
 type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfigured: boolean }
@@ -77,7 +78,8 @@ export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageCha
     <HomeOverview api={api} revision={revision} workspace={workspace} setup={homeSetup} onPageChange={onPageChange} onRetry={() => reload(value => value + 1)} />
   </section>
 
-  if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner} onRetry={() => reload(value => value + 1)} />
+  if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner}
+    saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} />
 
   if (page === 'inbox') return <ContactsScreen />
 
@@ -93,9 +95,12 @@ export function SalesWorkspace({ page, workspace, getToken, homeSetup, onPageCha
   </section>
 }
 
-function AutomationDashboard({ api, revision, write, owner, onRetry }: { api: SalesApi; revision: number; write: Write; owner: boolean; onRetry: () => void }) {
+function AutomationDashboard({ api, revision, write, owner, saving, saveError, onRetry }: {
+  api: SalesApi; revision: number; write: Write; owner: boolean; saving: boolean; saveError: string; onRetry: () => void
+}) {
   const readiness = useSalesRead<Readiness>(api, 'automation', revision)
   const summary = useSalesRead<DashboardSummary>(api, 'summary?range=7d', revision)
+  const [publishedName, setPublishedName] = useState<string | null>(null)
   const data = readiness.data
   const metrics = summary.data
   const status = data?.enabled ? 'live' : data?.ready ? 'paused' : 'draft'
@@ -111,8 +116,15 @@ function AutomationDashboard({ api, revision, write, owner, onRetry }: { api: Sa
     image: '/instagram-logo.png',
   } : undefined
   const readError = readiness.error || summary.error
+  async function toggleAutomation(item: AutomationListItem) {
+    const enabled = item.status !== 'live'
+    const saved = await write('automation', { enabled })
+    if (saved && enabled && readPublishPopup()) setPublishedName(item.name)
+  }
+
   return <AutomationsScreen items={item ? [item] : []} loading={!data && !readError} error={readError} onRetry={onRetry}
-    onToggle={owner && data?.ready ? () => { void write('automation', { enabled: !data.enabled }) } : undefined} />
+    saving={saving} saveError={saveError} publishedName={publishedName} onDismissPublished={() => setPublishedName(null)}
+    onToggle={owner && data?.ready ? item => { void toggleAutomation(item) } : undefined} />
 }
 
 function HomeOverview({ api, revision, workspace, setup, onPageChange, onRetry }: { api: SalesApi; revision: number; workspace: Workspace; setup?: ReactNode; onPageChange: (page: SalesPage) => void; onRetry: () => void }) {

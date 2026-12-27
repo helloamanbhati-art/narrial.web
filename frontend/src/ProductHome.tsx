@@ -10,10 +10,11 @@ import { salesApi } from './sales-api'
 import { AutomationsScreen as AutomationManagementScreen } from './AutomationsScreen'
 import { ContactsScreen } from './ContactsScreen'
 import { StatsScreen } from './StatsScreen'
+import { SettingsScreen, type SettingsAccount } from './SettingsScreen'
 
 const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
 type Range = typeof ranges[number]
-export type WorkspacePage = 'home' | 'automations' | 'stats' | 'catalog' | 'inbox'
+export type WorkspacePage = 'home' | 'automations' | 'stats' | 'catalog' | 'inbox' | 'settings'
 type AutomationItem = { id: string; name: string; keyword: string; post: string; live: boolean }
 type AutomationFilter = 'all' | 'live' | 'paused'
 type QueueSummary = { queue: { pending: number; processing: number; failed: number }; lastUpdated: string }
@@ -87,7 +88,9 @@ function Sidebar({ collapsed, page, profile, connection, workspace, getToken, on
   return <aside className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'Narrial AI'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => {
     const comingSoon = label === 'AI Agents'
     return <button className={comingSoon ? 'is-coming-soon' : page === target ? 'is-active' : ''} type="button" aria-current={!comingSoon && page === target ? 'page' : undefined} disabled={comingSoon} title={comingSoon ? 'Coming soon' : undefined} onClick={comingSoon ? undefined : () => onPageChange(target)} key={label}><Icon /><span>{label}</span>{comingSoon && <b>Soon</b>}</button>
-  })}<button type="button" disabled title="Coming soon"><Gift /><span>Refer and earn</span></button></nav><div className="dash-sidebar-bottom">{workspace && <QueueState workspace={workspace} getToken={getToken} />}<section className="dash-plan" aria-label="Current plan"><header><strong>Free plan</strong><span>0% used</span></header><p>Contacts <span><b>1</b> / 2,000</span></p><i><b /></i><button type="button"><Sparkles />Upgrade to Pro</button></section><nav className="dash-nav dash-nav--utility" aria-label="Support and settings">{utilities.map(([Icon, label]) => <button type="button" disabled title="Coming soon" key={label}><Icon /><span>{label}</span></button>)}</nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div></aside>
+  })}<button type="button" disabled title="Coming soon"><Gift /><span>Refer and earn</span></button></nav><div className="dash-sidebar-bottom">{workspace && <QueueState workspace={workspace} getToken={getToken} />}<section className="dash-plan" aria-label="Current plan"><header><strong>Free plan</strong><span>0% used</span></header><p>Contacts <span><b>1</b> / 2,000</span></p><i><b /></i><button type="button"><Sparkles />Upgrade to Pro</button></section><nav className="dash-nav dash-nav--utility" aria-label="Support and settings">{utilities.map(([Icon, label]) => label === 'Settings'
+    ? <button className={page === 'settings' ? 'is-active' : ''} type="button" aria-current={page === 'settings' ? 'page' : undefined} onClick={() => onPageChange('settings')} key={label}><Icon /><span>{label}</span></button>
+    : <button type="button" disabled title="Coming soon" key={label}><Icon /><span>{label}</span></button>)}</nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div></aside>
 }
 
 function EmptyPerformance() {
@@ -104,7 +107,15 @@ function AutomationsScreen() {
   return <><header className="dash-topbar auto-topbar"><div><h1>Automations</h1></div><button className="dash-primary" type="button"><Plus />New automation</button></header><div className="auto-content"><section className="auto-toolbar" aria-label="Automation controls"><div className="auto-tabs"><button type="button" aria-pressed="true">All <span>0</span></button><button type="button" aria-pressed="false">Live <span>0</span></button><button type="button" aria-pressed="false">Paused <span>0</span></button></div><div className="auto-tools"><label><span className="sr-only">Search automations</span><input placeholder="Search name, keyword or post" disabled /></label></div></section><section className="auto-starter"><div><header><strong>Conversation starter</strong></header><p>Greet everyone who opens a DM with quick-reply buttons.</p></div><button className="auto-setup" type="button">Set up starter</button></section><section className="auto-table" aria-label="Automations"><div className="auto-table-head"><span>Automation</span><span>Status · last modified</span><span>Hits</span><span>Clicks</span><span>Click rate</span><span>7 days</span></div><div className="auto-empty"><strong>No automations yet</strong><p>Create your first automation to start replying to customers.</p></div></section></div></>
 }
 
-export function ProductHome({ profile, initialPage = 'home', initialError = null, getToken = async () => null }: { profile?: ReactNode; initialPage?: WorkspacePage; initialError?: string | null; getToken?: () => Promise<string | null> }) {
+const noToken = async () => null
+
+export function ProductHome({ profile, account, initialPage = 'home', initialError = null, getToken = noToken }: {
+  profile?: ReactNode
+  account?: SettingsAccount
+  initialPage?: WorkspacePage
+  initialError?: string | null
+  getToken?: () => Promise<string | null>
+}) {
   const [range, setRange] = useState<Range>('7 days')
   const [collapsed, setCollapsed] = useState(false)
   const [page, setPage] = useState<WorkspacePage>(initialPage)
@@ -210,7 +221,8 @@ export function ProductHome({ profile, initialPage = 'home', initialError = null
     <Sidebar collapsed={collapsed} page={page} profile={profile} connection={connection} workspace={workspace} getToken={getToken} onPageChange={setPage} />
     <main className="dash-main">
       <button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>
-      {workspace ? <>
+      {page === 'settings' ? <SettingsScreen account={account} workspace={workspace} connection={connection}
+        connectionState={connectionState} connectionError={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : workspace ? <>
         <SalesWorkspace key={workspace.id} page={page} workspace={workspace} getToken={getToken} onPageChange={setPage}
           homeSetup={page === 'home' && (connection?.state !== 'ACTIVE' || connection.requiresReauthorization || error) ?
             <InstagramConnectionCard workspace={workspace} connection={connection} state={connectionState} error={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : undefined} />

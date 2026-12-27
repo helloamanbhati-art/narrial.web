@@ -11,6 +11,8 @@ vi.mock('@clerk/react', () => ({
   SignUpButton: ({ children }: { children: ReactNode }) => children,
   UserButton: () => <span data-user-button="true" />,
   useAuth: () => ({ getToken: async () => null }),
+  useUser: () => ({ user: null }),
+  useClerk: () => ({ openUserProfile: vi.fn(), signOut: vi.fn() }),
 }))
 
 import { App, commentInboxPreview, Header, LandingHero, LoginChoices } from './App'

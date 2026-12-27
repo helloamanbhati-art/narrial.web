@@ -59,6 +59,24 @@ describe('Narrial product home', () => {
     expect(markup).toContain('Signed in as Asha')
   })
 
+  it('opens Settings independently of workspace loading and shows signed-in account data', () => {
+    const markup = renderToStaticMarkup(<ProductHome initialPage="settings" account={{
+      name: 'Asha Rao',
+      email: 'asha@example.com',
+      emailVerified: true,
+      manage: () => {},
+      signOut: async () => {},
+    }} />)
+
+    expect(markup).toMatch(/aria-current="page"[^>]*>.*?<span>Settings<\/span>/)
+    expect(markup).toContain('<h2 id="settings-section-title">Profile</h2>')
+    expect(markup).toContain('Asha Rao')
+    expect(markup).toContain('asha@example.com')
+    expect(markup).toContain('>Verified</span>')
+    expect(markup).toContain('role="switch" aria-checked="true"')
+    expect(markup).toContain('mailto:hello@narrial.com?subject=Narrial%20account%20deletion%20request')
+  })
+
   it('shows a retryable Instagram callback failure in the connection card', () => {
     const markup = renderToStaticMarkup(
       <ProductHome initialError="Instagram could not be connected. Please try again. Reference: 604d82ad-aa7c-4062-87c3-d9504d49b621" />,
