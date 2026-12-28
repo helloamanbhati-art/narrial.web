@@ -15,10 +15,13 @@ import { SettingsScreen, type SettingsAccount } from './SettingsScreen'
 
 const ranges = ['24 hours', '7 days', '30 days', 'All time'] as const
 type Range = typeof ranges[number]
-export type WorkspacePage = 'home' | 'automations' | 'automation-editor' | 'story-editor' | 'stats' | 'catalog' | 'inbox' | 'settings'
+export type WorkspacePage = 'home' | 'automations' | 'automation-editor' | 'story-editor' | 'chat-editor' | 'stats' | 'catalog' | 'inbox' | 'settings'
 
 function isStoryEditorRoute() {
   return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('automation') === 'story-reply'
+}
+function isChatEditorRoute() {
+  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('automation') === 'chat'
 }
 type AutomationItem = { id: string; name: string; keyword: string; post: string; live: boolean }
 type AutomationFilter = 'all' | 'live' | 'paused'
@@ -122,8 +125,8 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   getToken?: () => Promise<string | null>
 }) {
   const [range, setRange] = useState<Range>('7 days')
-  const [collapsed, setCollapsed] = useState(() => isStoryEditorRoute() && window.matchMedia('(max-width: 820px)').matches)
-  const [page, setPage] = useState<WorkspacePage>(() => isStoryEditorRoute() ? 'story-editor' : initialPage)
+  const [collapsed, setCollapsed] = useState(() => (isStoryEditorRoute() || isChatEditorRoute()) && window.matchMedia('(max-width: 820px)').matches)
+  const [page, setPage] = useState<WorkspacePage>(() => isStoryEditorRoute() ? 'story-editor' : isChatEditorRoute() ? 'chat-editor' : initialPage)
   const [showNewAutomation, setShowNewAutomation] = useState(false)
   const openNewAutomation = () => setShowNewAutomation(true)
   const closeNewAutomation = useCallback(() => setShowNewAutomation(false), [])
@@ -137,22 +140,24 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   const resumedInstagramIntent = useRef(false)
 
   const navigate = (target: WorkspacePage) => {
-    if ((target === 'story-editor') !== isStoryEditorRoute()) {
+    if ((target === 'story-editor') !== isStoryEditorRoute() || (target === 'chat-editor') !== isChatEditorRoute()) {
       const url = new URL(window.location.href)
       if (target === 'story-editor') url.searchParams.set('automation', 'story-reply')
+      else if (target === 'chat-editor') url.searchParams.set('automation', 'chat')
       else url.searchParams.delete('automation')
       window.history.pushState(window.history.state, '', url)
     }
-    if (target === 'story-editor' && window.matchMedia('(max-width: 820px)').matches) setCollapsed(true)
+    if ((target === 'story-editor' || target === 'chat-editor') && window.matchMedia('(max-width: 820px)').matches) setCollapsed(true)
     setPage(target)
   }
   const createAutomation = (type: AutomationOptionId) => {
     if (type === 'stories') navigate('story-editor')
     if (type === 'comments') navigate('automation-editor')
+    if (type === 'messages') navigate('chat-editor')
   }
 
   useEffect(() => {
-    const restorePage = () => setPage(current => isStoryEditorRoute() ? 'story-editor' : current === 'story-editor' ? 'automations' : current)
+    const restorePage = () => setPage(current => isStoryEditorRoute() ? 'story-editor' : isChatEditorRoute() ? 'chat-editor' : ['story-editor', 'chat-editor'].includes(current) ? 'automations' : current)
     window.addEventListener('popstate', restorePage)
     return () => window.removeEventListener('popstate', restorePage)
   }, [])
@@ -245,9 +250,9 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
     }
   }
 
-  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}${workspace ? ' dash-workspace--sales' : ''}${page === 'story-editor' ? ' dash-workspace--story-editor' : ''}`} aria-label="Narrial workspace">
+  return <div className={`dash-workspace${collapsed ? ' dash-workspace--collapsed' : ''}${workspace ? ' dash-workspace--sales' : ''}${page === 'story-editor' ? ' dash-workspace--story-editor' : ''}${page === 'chat-editor' ? ' dash-workspace--chat-editor' : ''}`} aria-label="Narrial workspace">
     <WorkspaceRail connection={connection} />
-    <Sidebar collapsed={collapsed} page={page === 'story-editor' || page === 'automation-editor' ? 'automations' : page} profile={profile} connection={connection} workspace={workspace} getToken={getToken} onPageChange={navigate} />
+    <Sidebar collapsed={collapsed} page={page === 'story-editor' || page === 'automation-editor' || page === 'chat-editor' ? 'automations' : page} profile={profile} connection={connection} workspace={workspace} getToken={getToken} onPageChange={navigate} />
     <main className="dash-main">
       <button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>
       {page === 'settings' ? <SettingsScreen account={account} workspace={workspace} connection={connection}

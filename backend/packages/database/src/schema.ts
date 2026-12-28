@@ -384,6 +384,32 @@ export const businessProfiles = pgTable('business_profiles', {
   ...timestamps,
 })
 
+export const automations = pgTable('automations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  connectionId: uuid('connection_id').notNull().references(() => channelConnections.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  channel: text('channel').notNull().default('INSTAGRAM'),
+  status: text('status').notNull().default('DRAFT'),
+  triggerType: text('trigger_type').notNull(),
+  triggerConfig: jsonb('trigger_config').notNull().default({}),
+  draftConfig: jsonb('draft_config').notNull(),
+  publishedConfig: jsonb('published_config'),
+  publishedVersion: integer('published_version').notNull().default(0),
+  version: integer('version').notNull().default(1),
+  createdBy: text('created_by').notNull(),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
+  ...timestamps,
+}, table => [
+  unique('automations_workspace_id_unique').on(table.workspaceId, table.id),
+  foreignKey({ name: 'automations_workspace_connection_fk', columns: [table.workspaceId, table.connectionId], foreignColumns: [channelConnections.workspaceId, channelConnections.id] }).onDelete('cascade'),
+  index('automations_workspace_status_idx').on(table.workspaceId, table.status, table.updatedAt),
+  index('automations_active_trigger_idx').on(table.connectionId, table.status, table.triggerType),
+  check('automations_status_check', sql`${table.status} in ('DRAFT','PUBLISHED','PAUSED')`),
+  check('automations_channel_check', sql`${table.channel} = 'INSTAGRAM'`),
+  check('automations_version_positive', sql`${table.version} > 0 and ${table.publishedVersion} >= 0`),
+])
+
 export const catalogProducts = pgTable('catalog_products', {
   id: uuid('id').primaryKey().defaultRandom(),
   workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
@@ -433,6 +459,27 @@ export const salesConversations = pgTable('sales_conversations', {
   foreignKey({ columns: [table.workspaceId, table.contactId], foreignColumns: [contacts.workspaceId, contacts.id], name: 'sales_conversations_contact_fk' }).onDelete('cascade'),
   foreignKey({ columns: [table.workspaceId, table.productId], foreignColumns: [catalogProducts.workspaceId, catalogProducts.id], name: 'sales_conversations_product_fk' }),
   index('sales_conversations_inbox').on(table.workspaceId, table.lastInboundAt),
+])
+
+export const automationExecutions = pgTable('automation_executions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workspaceId: uuid('workspace_id').notNull(),
+  automationId: uuid('automation_id').notNull(),
+  conversationId: uuid('conversation_id').notNull(),
+  publishedVersion: integer('published_version').notNull(),
+  currentStepId: text('current_step_id').notNull(),
+  status: text('status').notNull().default('RUNNING'),
+  errorCode: text('error_code'),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  unique('automation_executions_workspace_id_unique').on(table.workspaceId, table.id),
+  foreignKey({ name: 'automation_executions_automation_fk', columns: [table.workspaceId, table.automationId], foreignColumns: [automations.workspaceId, automations.id] }).onDelete('cascade'),
+  foreignKey({ name: 'automation_executions_conversation_fk', columns: [table.workspaceId, table.conversationId], foreignColumns: [salesConversations.workspaceId, salesConversations.id] }).onDelete('cascade'),
+  index('automation_executions_active_idx').on(table.workspaceId, table.conversationId, table.status),
+  check('automation_executions_status_check', sql`${table.status} in ('RUNNING','WAITING','COMPLETED','FAILED','HANDED_OFF')`),
+  check('automation_executions_version_positive', sql`${table.publishedVersion} > 0`),
 ])
 
 export const salesInquiries = pgTable('sales_inquiries', {

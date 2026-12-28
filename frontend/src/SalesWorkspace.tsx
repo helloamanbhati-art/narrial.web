@@ -8,11 +8,12 @@ import { ContactsScreen } from './ContactsScreen'
 import { StatsScreen } from './StatsScreen'
 import { readPublishPopup } from './publish-popup'
 import { AutomationEditor } from './AutomationEditor'
+import { ChatAutomationEditor } from './ChatAutomationEditor'
 import type { AutomationOptionId } from './AutomationSelectionModal'
 import './sales.css'
 
 type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfigured: boolean }
-type SalesPage = 'home' | 'catalog' | 'inbox' | 'automations' | 'automation-editor' | 'story-editor' | 'stats'
+type SalesPage = 'home' | 'catalog' | 'inbox' | 'automations' | 'automation-editor' | 'story-editor' | 'chat-editor' | 'stats'
 type MerchantKnowledge = { business: BusinessSettings; policies: { kind: PolicyKind; text: string }[] }
 type Media = { id: string; caption: string | null; permalink: string | null; products: string[] }
 type Thread = { id: string; customer: string | null; product: string | null; state: string; paused: boolean }
@@ -81,6 +82,9 @@ export function SalesWorkspace({ page, workspace, connection = null, connectionL
       return false
     } finally { setBusy(false) }
   }
+  if (page === 'chat-editor') {
+    return <ChatAutomationEditor workspace={workspace} connection={connection} api={api} onBack={() => onPageChange('automations')} />
+  }
   if (page === 'automation-editor' || page === 'story-editor') {
     return <AutomationEditor key={page} workspace={workspace} connection={connection} connectionLoading={connectionLoading}
       type={page === 'story-editor' ? 'STORY_REPLY' : 'COMMENT_TO_DM'} api={api} onBack={() => onPageChange('automations')} />
@@ -95,6 +99,7 @@ export function SalesWorkspace({ page, workspace, connection = null, connectionL
     saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} onCreateAutomation={onCreateAutomation ?? (type => {
       if (type === 'comments') onPageChange('automation-editor')
       if (type === 'stories') onPageChange('story-editor')
+      if (type === 'messages') onPageChange('chat-editor')
     })} />
 
   if (page === 'inbox') return <ContactsScreen />

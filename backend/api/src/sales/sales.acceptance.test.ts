@@ -297,6 +297,32 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect((await pg.query(`select external_user_id from contacts where external_user_id='legacy-fixture'`)).rows).toHaveLength(1)
     await json(await webhook(comment()))
     expect(await processSalesInquiry(db)).toBe(false)
+
+    const chat = await json<{ id: string; version: number }>(await api('chat-automations', {
+      name: 'Store welcome',
+      accountId: account,
+      trigger: { mode: 'exact', keywords: ['hello'], caseInsensitive: true },
+      steps: [{ id: 'welcome', type: 'text', text: 'Welcome!', choices: [
+        { id: 'shop', label: 'Shop', action: 'website', target: purchase },
+      ] }],
+    }))
+    await json(await api(`chat-automations/${chat.id}/publish`, { version: chat.version }))
+    const beforeChat = posts.length
+    await json(await webhook(dm('chat-paused', 'hello', start + 9000)))
+    await json(await api(`chat-automations/${chat.id}/pause`, {}))
+    await deliverSalesReply(delivery)
+    expect(posts).toHaveLength(beforeChat)
+
+    await json(await api(`chat-automations/${chat.id}/resume`, {}))
+    await json(await webhook(dm('chat-welcome', 'hello', start + 10_000)))
+    await deliverSalesReply(delivery)
+    expect(posts.at(-1)?.[1].message.text).toContain('Welcome!')
+    await json(await webhook(dm('chat-shop', 'Shop', start + 11_000)))
+    await deliverSalesReply(delivery)
+    expect(posts).toHaveLength(beforeChat + 2)
+    const choiceLink = new URL(posts.at(-1)![1].message.text)
+    const choiceRedirect = await fetch(base + choiceLink.pathname, { redirect: 'manual' })
+    expect(choiceRedirect.headers.get('Location')).toBe(purchase)
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
     await pg.close()

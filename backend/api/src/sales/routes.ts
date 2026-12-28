@@ -11,6 +11,16 @@ import { audit, igId, object, problem, transaction, uuid, type Database } from '
 import { decide } from './decision.js'
 import { loadSalesInput, queueSalesReply, salesScopes, validEditedReply } from './pipeline.js'
 import { decodeJson, readBody } from './webhook.js'
+import {
+  deleteChatAutomation,
+  duplicateChatAutomation,
+  getChatAutomation,
+  latestDraft,
+  publishChatAutomation,
+  saveChatAutomation,
+  setChatAutomationStatus,
+  simulateChatAutomation,
+} from '../automations/chat-automations.js'
 
 const metricRanges = {
   '24h': 24 * 60 * 60 * 1000,
@@ -131,6 +141,15 @@ export function createSalesRoutes(options: {
         await authorize('POLICY_READ')
         return readiness(workspace)
       }
+      if (path === 'chat-automations/draft') {
+        await authorize('POLICY_READ')
+        return latestDraft(db, workspace)
+      }
+      const chatAutomation = /^chat-automations\/([^/]+)$/.exec(path)
+      if (chatAutomation) {
+        await authorize('POLICY_READ')
+        return getChatAutomation(db, workspace, chatAutomation[1])
+      }
       if (path === 'summary') {
         await authorize('METRICS_READ')
         const { range, cutoff } = metricCutoff(url.searchParams.get('range'))
@@ -215,6 +234,32 @@ export function createSalesRoutes(options: {
       }
     }
     if (request.method === 'POST') {
+      if (path === 'chat-automations') return command('AUTOMATION_MANAGE', (client, body, actor) =>
+        saveChatAutomation(client, workspace, actor, body))
+      const chatUpdate = /^chat-automations\/([^/]+)$/.exec(path)
+      if (chatUpdate) return command('AUTOMATION_MANAGE', (client, body, actor) =>
+        saveChatAutomation(client, workspace, actor, body, chatUpdate[1]))
+      const chatPublish = /^chat-automations\/([^/]+)\/publish$/.exec(path)
+      if (chatPublish) return command('AUTOMATION_MANAGE', (client, body) =>
+        publishChatAutomation(client, workspace, chatPublish[1], object(body).version))
+      const chatState = /^chat-automations\/([^/]+)\/(pause|resume)$/.exec(path)
+      if (chatState) return command('AUTOMATION_MANAGE', (client) =>
+        setChatAutomationStatus(client, workspace, chatState[1], chatState[2] === 'pause' ? 'PAUSED' : 'PUBLISHED'))
+      const chatTest = /^chat-automations\/([^/]+)\/test$/.exec(path)
+      if (chatTest) {
+        await authorize('POLICY_READ')
+        const automation = await getChatAutomation(db, workspace, chatTest[1])
+        return simulateChatAutomation(automation, decodeJson(await readBody(request, 8000)))
+      }
+      const chatDelete = /^chat-automations\/([^/]+)\/delete$/.exec(path)
+      if (chatDelete) return command('AUTOMATION_MANAGE', async (client, body) => {
+        if (object(body).confirmed !== true) problem(422, 'CONFIRM_DELETE', 'Confirm deletion of this automation.')
+        await deleteChatAutomation(client, workspace, chatDelete[1])
+        return null
+      })
+      const chatDuplicate = /^chat-automations\/([^/]+)\/duplicate$/.exec(path)
+      if (chatDuplicate) return command('AUTOMATION_MANAGE', (client, _body, actor) =>
+        duplicateChatAutomation(client, workspace, actor, chatDuplicate[1]))
       if (path === 'catalog') return command('KNOWLEDGE_MANAGE', (client, body) => saveProduct(client, workspace, body))
       if (path === 'catalog/import') return command('KNOWLEDGE_MANAGE', async (client, value) => {
         if (!Array.isArray(value) || !value.length || value.length > 50) problem(422, 'INVALID_IMPORT', 'Import between one and fifty products.')

@@ -2,14 +2,16 @@ import type { CatalogProduct, SalesDecision } from '@narrial/contracts'
 import type { createMetaClient, SalesSendResult } from '../meta/meta-client.js'
 import { decryptAccessToken } from '../meta/token-encryption.js'
 import { freshnessMs, knowledge } from './catalog.js'
-import { transaction, type Database, type Db } from './db.js'
+import { transaction, uuid, type Database, type Db } from './db.js'
 import { generateDecision, type SalesModel } from './model.js'
 import { salesPromptVersion } from './instructions.js'
 import { salesUrls, trackReplyLinks } from './tracked-links.js'
+import { parseChatAutomationConfig } from '../automations/chat-automations.js'
 
 type MetaDelivery = Pick<ReturnType<typeof createMetaClient>, 'getSalesComment' | 'sendSalesMessage'>
 type Inquiry = { id: string; workspace_id: string; conversation_id: string; receipt_id: string; kind: 'COMMENT' | 'DM';
-  provider_id: string; media_id: string | null; body: string; occurred_at: Date; state: string; decision: SalesDecision | null }
+  provider_id: string; media_id: string | null; body: string; occurred_at: Date; state: string
+  decision: (SalesDecision & { automation_id?: string; automation_version?: number }) | null }
 type Conversation = { id: string; account_id: string; connection_id: string; product_id: string | null; variant: SalesDecision['variant'];
   paused: boolean; state: string; last_inbound_at: Date }
 export const salesScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages']
@@ -137,6 +139,27 @@ export function validEditedReply(text: string, original: string) {
     (text === original || ['Hi! ', 'Hello! ', 'Thanks for asking! ', 'नमस्ते! '].some(greeting => text === greeting + original))
 }
 
+async function checkPublishedChatReply(client: Db, event: Inquiry, claim: Claim, conversation: Conversation) {
+  const decision = event.decision
+  if (event.kind !== 'DM' || !decision?.automation_id || !uuid.test(decision.automation_id)
+    || !Number.isInteger(decision.automation_version)) return 'CHAT_AUTOMATION_INACTIVE'
+
+  const { rows: [automation] } = await client.query<{ published_config: unknown }>(
+    `select published_config from automations
+     where workspace_id=$1 and id=$2 and connection_id=$3 and published_version=$4 and status='PUBLISHED' for share`,
+    [event.workspace_id, decision.automation_id, conversation.connection_id, decision.automation_version])
+  if (!automation) return 'CHAT_AUTOMATION_INACTIVE'
+
+  const config = parseChatAutomationConfig(automation.published_config)
+  if (config.accountId !== conversation.account_id) return 'CHAT_AUTOMATION_INACTIVE'
+  if (claim.final_text !== decision.reply_text || !validEditedReply(claim.final_text, decision.reply_text)) return 'CHAT_REPLY_INVALID'
+
+  const urls = [...claim.final_text.matchAll(salesUrls)].map(([url]) => url)
+  const approvedDestinations = config.steps.flatMap(step => step.choices
+    .filter(choice => choice.action === 'website').map(choice => choice.target))
+  return urls.every(url => approvedDestinations.includes(url)) ? null : 'CHAT_REPLY_LINK_NOT_APPROVED'
+}
+
 export async function deliverSalesReply(options: { db: Database; meta: MetaDelivery; encryptionKey: Uint8Array; accounts: ReadonlySet<string>; trackingOrigin: string }): Promise<boolean> {
   const { db, meta } = options
   // A crash after this durable claim is ambiguous. A stale claim is never sent again.
@@ -162,18 +185,21 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
     if (!active.rowCount) return
     const fail = (code: string): SalesSendResult => ({ status: 'PERMANENT_FAILURE', code })
     let outcome: SalesSendResult
+    const chatReply = event.decision?.reason_code === 'PUBLISHED_CHAT_AUTOMATION'
     const manual = Boolean(claim.actor_clerk_user_id)
     const business = (await knowledge(client, claim.workspace_id)).business
     if (!current || !connection || current.account_id !== connection.external_account_id || connection.state !== 'ACTIVE' ||
       (connection.expires_at && +connection.expires_at <= Date.now()) || !salesScopes.every(scope => connection.granted_scopes.includes(scope))) outcome = fail('CONNECTION_NOT_READY')
-    else if (!options.accounts.has(current.account_id) || current.paused || (!manual && (!workspace.is_automation_enabled || business.approvalRequired))) outcome = fail('SENDING_PAUSED')
+    else if (!options.accounts.has(current.account_id) || current.paused || (!chatReply && !manual && (!workspace.is_automation_enabled || business.approvalRequired))) outcome = fail('SENDING_PAUSED')
     else if (event.state !== 'READY' || +new Date(event.occurred_at) < +new Date(current.last_inbound_at)) outcome = fail('SUPERSEDED_EVENT')
-    else if (!await trustedReply(client, event, claim, current)) outcome = fail('REPLY_FACTS_CHANGED')
     else {
+      const rejection = chatReply ? await checkPublishedChatReply(client, event, claim, current)
+        : await trustedReply(client, event, claim, current) ? null : 'REPLY_FACTS_CHANGED'
       const quota = await client.query<{count: number}>(`select count(*)::int as count from reply_actions
         where workspace_id=$1 and inquiry_id is not null and claimed_at>now()-interval '1 hour' and state in ('CLAIMED','SENT','UNKNOWN')
         and id<>$2`, [claim.workspace_id, claim.id])
-      if (quota.rows[0].count >= 100) outcome = fail('WORKSPACE_SEND_LIMIT')
+      if (rejection) outcome = fail(rejection)
+      else if (quota.rows[0].count >= 100) outcome = fail('WORKSPACE_SEND_LIMIT')
       else {
         let token: string | undefined
         try {

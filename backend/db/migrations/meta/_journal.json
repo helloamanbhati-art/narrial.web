@@ -50,6 +50,13 @@
       "when": 1798297333250,
       "tag": "0006_sales_tracked_links",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798476595711,
+      "tag": "0007_instagram_chat_automations",
+      "breakpoints": true
     }
   ]
 }

@@ -73,6 +73,8 @@ describe('database-schema', () => {
       'reply_actions',
       'audit_events',
       'daily_metrics',
+      'automations',
+      'automation_executions',
     ]))
   })
 
