@@ -24,6 +24,7 @@ export type InstagramBusinessProfile = Readonly<{
     id: string
     caption: string | null
     mediaType: string
+    previewUrl: string | null
     permalink: string | null
     publishedAt: string | null
   }>[]
@@ -129,7 +130,7 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
       if (!/^\d{1,30}$/.test(accountId)) throw new MetaProviderError({ stage: 'business_profile' })
 
       const url = new URL(accountId, config.graphEndpoint)
-      url.searchParams.set('fields', 'username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count,media.limit(25){id,caption,media_type,permalink,timestamp}')
+      url.searchParams.set('fields', 'username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count,media.limit(25){id,caption,media_type,media_url,thumbnail_url,permalink,timestamp}')
       const profile = await requestJson(fetcher, url, {
         headers: { Authorization: `Bearer ${accessToken}` },
       }, 'business_profile')
@@ -222,6 +223,9 @@ function parseRecentMedia(value: unknown): InstagramBusinessProfile['recentMedia
     id,
     caption: boundedString(value.caption, 2_200),
     mediaType,
+    previewUrl: profilePictureUrl(mediaType === 'VIDEO' || mediaType === 'REEL'
+      ? value.thumbnail_url ?? value.media_url
+      : value.media_url),
     permalink: safeInstagramUrl(value.permalink),
     publishedAt: safeIsoDate(value.timestamp),
   }]

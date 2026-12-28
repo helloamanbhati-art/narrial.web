@@ -140,8 +140,10 @@ export function validateAutomationDraft(draft: AutomationDraft, connected: boole
   if (story && connected && !['instagram_basic', 'instagram_manage_messages'].every(scope => storyContext?.scopes.includes(scope))) {
     issues.push('Grant Instagram media and messaging permissions.')
   }
-  if (story && connected && draft.accountId && draft.accountId !== storyContext?.accountId) {
-    issues.push('Choose a story selection mode for the currently connected account.')
+  if (connected && draft.accountId && draft.accountId !== storyContext?.accountId) {
+    issues.push(story
+      ? 'Choose a story selection mode for the currently connected account.'
+      : 'Choose a post or Reel from the currently connected account.')
   }
   if (draft.mediaSelectionMode === 'specific' && (!draft.selectedMediaId || (story && !storyContext?.storyAvailable))) {
     issues.push(story ? 'Select an active story.' : 'Select a post or Reel.')

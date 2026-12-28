@@ -126,16 +126,32 @@ export function createSalesRoutes(options: {
             problem(502, 'INSTAGRAM_STORIES_UNAVAILABLE', 'Instagram could not load stories. Try again.')
           }
         }
-        const remote = connection?.status.state === 'ACTIVE' && !connection.status.requiresReauthorization && connection.encryptedToken
-          ? await options.meta.getBusinessProfile(connection.status.externalAccountId, decryptAccessToken(connection.encryptedToken, options.encryptionKey))
-          : null
+        if (connection?.status.state !== 'ACTIVE' || connection.status.requiresReauthorization || !connection.encryptedToken) {
+          problem(409, 'INSTAGRAM_CONNECTION_REQUIRED', 'Connect or reauthorize Instagram to load posts and Reels.')
+        }
+        if (!connection.status.grantedScopes.includes('instagram_basic')) {
+          problem(403, 'INSTAGRAM_MEDIA_PERMISSION', 'Grant Instagram media access to load posts and Reels.')
+        }
+        let remote: Awaited<ReturnType<typeof options.meta.getBusinessProfile>>
+        try {
+          remote = await options.meta.getBusinessProfile(connection.status.externalAccountId,
+            decryptAccessToken(connection.encryptedToken, options.encryptionKey))
+        } catch (error) {
+          if (!(error instanceof MetaProviderError)) throw error
+          const { httpStatus, metaErrorCode } = error.diagnostics
+          if (metaErrorCode === 190) problem(409, 'INSTAGRAM_CONNECTION_REQUIRED', 'Reauthorize Instagram to load posts and Reels.')
+          if (httpStatus === 403 || metaErrorCode === 10 || metaErrorCode === 200) {
+            problem(403, 'INSTAGRAM_MEDIA_PERMISSION', 'Instagram denied media access. Check the connected account’s permissions.')
+          }
+          problem(502, 'INSTAGRAM_MEDIA_UNAVAILABLE', 'Instagram could not load posts and Reels. Try again.')
+        }
         const saved = await db.query<{id: string; products: string[]}>(`select m.external_media_id as id,array_agg(mp.product_id) as products
           from media_products mp join media_items m on (m.workspace_id,m.id)=(mp.workspace_id,mp.media_id)
           join channel_connections c on (c.workspace_id,c.id)=(m.workspace_id,m.connection_id)
           join catalog_products p on (p.workspace_id,p.id)=(mp.workspace_id,mp.product_id)
           where m.workspace_id=$1 and c.external_account_id=$2 and mp.account_id=$2 and p.archived_at is null group by m.external_media_id`,
         [workspace, connection?.status.externalAccountId ?? null])
-        return (remote?.recentMedia ?? []).map(item => ({ ...item, products: saved.rows.find(row => row.id === item.id)?.products ?? [] }))
+        return remote.recentMedia.map(item => ({ ...item, products: saved.rows.find(row => row.id === item.id)?.products ?? [] }))
       }
       if (path === 'automation') {
         await authorize('POLICY_READ')

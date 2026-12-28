@@ -56,8 +56,10 @@ describe('Meta OAuth client', () => {
       follows_count: 81,
       media_count: 220,
       media: { data: [
-        { id: 'media-1', caption: 'A new launch', media_type: 'REEL', permalink: 'https://www.instagram.com/reel/abc/', timestamp: '2026-12-20T10:30:00+0000' },
-        { id: 'media-2', media_type: 'IMAGE', permalink: 'https://example.com/not-instagram' },
+        { id: 'media-1', caption: 'A new launch', media_type: 'REEL', media_url: 'https://scontent.cdninstagram.com/reel.mp4',
+          thumbnail_url: 'https://scontent.cdninstagram.com/reel-cover.jpg', permalink: 'https://www.instagram.com/reel/abc/', timestamp: '2026-12-20T10:30:00+0000' },
+        { id: 'media-2', media_type: 'IMAGE', media_url: 'https://scontent.fbcdn.net/post.jpg', permalink: 'https://example.com/not-instagram' },
+        { id: 'media-3', media_type: 'IMAGE', media_url: 'https://example.com/untrusted.jpg' },
       ] },
     }))
     const profile = await createMetaClient(config, fetcher).getBusinessProfile('17841400000000000', 'system-user-token')
@@ -66,11 +68,14 @@ describe('Meta OAuth client', () => {
       username: 'narrialai', name: 'Narrial AI', followersCount: 12400, followsCount: 81, mediaCount: 220,
       website: 'https://narrial.in/', profilePictureUrl: 'https://scontent.cdninstagram.com/avatar.jpg',
     })
-    expect(profile.recentMedia).toHaveLength(2)
-    expect(profile.recentMedia[0]).toMatchObject({ id: 'media-1', mediaType: 'REEL', permalink: 'https://www.instagram.com/reel/abc/' })
-    expect(profile.recentMedia[1].permalink).toBeNull()
+    expect(profile.recentMedia).toHaveLength(3)
+    expect(profile.recentMedia[0]).toMatchObject({ id: 'media-1', mediaType: 'REEL',
+      previewUrl: 'https://scontent.cdninstagram.com/reel-cover.jpg', permalink: 'https://www.instagram.com/reel/abc/' })
+    expect(profile.recentMedia[1]).toMatchObject({ previewUrl: 'https://scontent.fbcdn.net/post.jpg', permalink: null })
+    expect(profile.recentMedia[2].previewUrl).toBeNull()
     const [url, init] = fetcher.mock.calls[0]
     expect(new URL(String(url)).searchParams.get('fields')).toContain('media.limit(25)')
+    expect(new URL(String(url)).searchParams.get('fields')).toContain('thumbnail_url')
     expect(init.headers).toEqual({ Authorization: 'Bearer system-user-token' })
   })
 

@@ -41,6 +41,7 @@ export type InstagramMedia = {
   id: string
   caption: string | null
   mediaType: string
+  previewUrl: string | null
   permalink: string | null
   publishedAt: string | null
   products: string[]
@@ -88,7 +89,7 @@ function MediaGallery({ items, selectedId, loading, error, onRetry, onSelect }: 
     {items.map(item => {
       const selected = selectedId === item.id
       return <button className={`builder-media-card${selected ? ' is-selected' : ''}`} type="button" aria-pressed={selected} onClick={() => onSelect(item.id)} key={item.id}>
-        <span className="builder-media-placeholder"><ImageIcon /><b>{item.mediaType.toLowerCase().includes('video') || item.mediaType.toLowerCase().includes('reel') ? 'Reel' : 'Post'}</b>{selected && <i><Check /></i>}</span>
+        <span className="builder-media-placeholder"><ImageIcon />{item.previewUrl && <img key={item.previewUrl} src={item.previewUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true }} />}<b>{item.mediaType.toLowerCase().includes('video') || item.mediaType.toLowerCase().includes('reel') ? 'Reel' : 'Post'}</b>{selected && <i><Check /></i>}</span>
         <span>{item.caption?.trim() || 'Instagram media'}</span>
         {item.products.length > 0 && <small>{item.products.length} mapped {item.products.length === 1 ? 'product' : 'products'}</small>}
       </button>
@@ -135,7 +136,7 @@ function InstagramPreview({ tab, setTab, draft, media, story, account, avatar, t
       {tab === 'story' && <StoryPreview story={story} anyStory={draft.mediaSelectionMode === 'any'} unavailable={Boolean(draft.selectedMediaId)}
         account={account} avatar={avatar} onTestReply={() => { setTab('dm'); requestAnimationFrame(() => document.getElementById('builder-test-reply')?.focus()) }} />}
       {tab === 'post' && <div className="builder-preview-panel is-post">
-        {media ? <><div className="builder-preview-media"><ImageIcon /><b>{media.mediaType}</b></div><p>{media.caption || 'This post has no caption.'}</p>{media.permalink && <a href={media.permalink} target="_blank" rel="noreferrer">Open on Instagram <ExternalLink /></a>}</>
+        {media ? <><div className="builder-preview-media"><ImageIcon />{media.previewUrl && <img key={media.previewUrl} src={media.previewUrl} alt="" referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true }} />}<b>{media.mediaType}</b></div><p>{media.caption || 'This post has no caption.'}</p>{media.permalink && <a href={media.permalink} target="_blank" rel="noreferrer">Open on Instagram <ExternalLink /></a>}</>
           : <div className="builder-preview-empty"><ImageIcon /><strong>No post selected</strong><p>Select a post or Reel to preview it.</p></div>}
       </div>}
       {tab === 'comments' && <div className="builder-preview-panel">
@@ -209,7 +210,8 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
   const selectedStory = draft.accountId === activeAccountId && draft.mediaSelectionMode === 'specific'
     ? stories.items.find(item => item.id === draft.selectedMediaId) : undefined
   const account = connection?.username ? `@${connection.username}` : workspace.name
-  const selectedMedia = media.find(item => item.id === draft.selectedMediaId)
+  const selectedMedia = (draft.accountId === null || draft.accountId === activeAccountId)
+    ? media.find(item => item.id === draft.selectedMediaId) : undefined
 
   const update = useCallback((recipe: (current: AutomationDraft) => AutomationDraft) => {
     dispatch({ type: 'replace', draft: recipe(history.present) })
@@ -217,6 +219,23 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
 
   useEffect(() => {
     if (isStory) return
+    if (connectionLoading) {
+      setMediaState('loading')
+      setMediaError('')
+      return
+    }
+    if (!connected || !activeAccountId) {
+      setMedia([])
+      setMediaError('Connect or reauthorize Instagram to load posts and Reels.')
+      setMediaState('error')
+      return
+    }
+    if (!canReadStories) {
+      setMedia([])
+      setMediaError('Grant Instagram media access to load posts and Reels.')
+      setMediaState('error')
+      return
+    }
     let active = true
     setMediaState('loading')
     setMediaError('')
@@ -230,7 +249,7 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
       setMediaState('error')
     })
     return () => { active = false }
-  }, [api, isStory, mediaRevision])
+  }, [activeAccountId, api, canReadStories, connected, connectionLoading, isStory, mediaRevision])
 
   const latestDraft = useRef({ draft, activeAccountId })
   const persistedDraft = useRef<typeof latestDraft.current | null>(null)
@@ -360,8 +379,8 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
                 setPreviewTab('story')
               }} /> : <p className="builder-support-note">Applies to eligible replies to any story on the connected account.</p>}
           </BuilderCard> : <BuilderCard icon={<ImageIcon />} title="Post or Reel" summary={draft.mediaSelectionMode === 'specific' ? selectedMedia ? '1 media selected' : 'Select media' : draft.mediaSelectionMode === 'any' ? 'Any post or Reel' : 'Next published post or Reel'} open={openCards.has('media')} onToggle={() => toggleCard('media')} invalid={publishIssues.some(issue => issue.startsWith('Select a post'))}>
-            <div className="builder-field-row"><label>Selection mode<select value={draft.mediaSelectionMode} onChange={event => update(current => ({ ...current, mediaSelectionMode: event.target.value as AutomationDraft['mediaSelectionMode'], selectedMediaId: null }))}><option value="specific">A specific post or Reel</option><option value="any">Any post or Reel</option><option value="next">Next published post or Reel</option></select></label></div>
-            {draft.mediaSelectionMode === 'specific' && <MediaGallery items={media} selectedId={draft.selectedMediaId} loading={mediaState === 'loading'} error={mediaError} onRetry={() => setMediaRevision(value => value + 1)} onSelect={id => { update(current => ({ ...current, selectedMediaId: id })); setPreviewTab('post') }} />}
+            <div className="builder-field-row"><label>Selection mode<select value={draft.mediaSelectionMode} onChange={event => update(current => ({ ...current, accountId: activeAccountId, mediaSelectionMode: event.target.value as AutomationDraft['mediaSelectionMode'], selectedMediaId: null }))}><option value="specific">A specific post or Reel</option><option value="any">Any post or Reel</option><option value="next">Next published post or Reel</option></select></label></div>
+            {draft.mediaSelectionMode === 'specific' && <MediaGallery items={media} selectedId={draft.accountId === activeAccountId || draft.accountId === null ? draft.selectedMediaId : null} loading={mediaState === 'loading'} error={mediaError} onRetry={() => setMediaRevision(value => value + 1)} onSelect={id => { update(current => ({ ...current, accountId: activeAccountId, selectedMediaId: id })); setPreviewTab('post') }} />}
             {draft.mediaSelectionMode !== 'specific' && <p className="builder-support-note"><CircleAlert />{draft.mediaSelectionMode === 'next' ? 'This mode will require backend support before publishing.' : 'The preview will use a generic post context until an event arrives.'}</p>}
           </BuilderCard>}
 

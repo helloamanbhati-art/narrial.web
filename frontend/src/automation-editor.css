@@ -14,6 +14,33 @@
 @media(max-width:640px){.builder-header{height:auto;min-height:66px;padding:10px 12px;align-items:flex-start}.builder-title-group{min-height:38px}.builder-status,.builder-header-actions>button:not(.builder-publish):not(.builder-preview-toggle),.builder-preview-toggle{display:none}.builder-header-actions{margin-left:auto}.builder-publish{height:38px;padding-inline:12px}.builder-name{max-width:34vw}.builder-workspace{padding:24px 12px 64px}.builder-intro h1{font-size:23px!important}.builder-section:before{left:16px}.builder-section>header>span{width:34px;height:34px}.builder-section>header p{display:none}.builder-delay-top{font-size:0}.builder-card,.builder-step-card{margin-left:45px}.builder-delay-control{margin-left:45px;align-items:stretch;flex-wrap:wrap}.builder-delay-control small{width:100%;margin:0}.builder-card-heading{padding-inline:11px}.builder-field-row select{width:100%;min-width:0}.builder-ai-fields{grid-template-columns:1fr}.builder-ai-fields label{grid-column:1!important}.builder-button-editor{grid-template-columns:1fr 36px}.builder-button-editor input:nth-child(2){grid-column:1}.builder-button-editor button{grid-row:1/3;grid-column:2}.builder-step-card{grid-template-columns:24px 1fr}.builder-step-card>div{grid-column:2;flex-direction:row}.builder-add-step{margin-left:45px}.builder-validation{top:66px;padding:10px 12px}.builder-validation span{flex-direction:column;gap:2px}.builder-preview{padding:20px 12px 82px}}
 @media(prefers-reduced-motion:reduce){.automation-builder *{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
+.builder-media-placeholder { overflow: hidden; }
+.builder-media-placeholder > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.builder-media-placeholder > b, .builder-media-placeholder > i { z-index: 1; }
+.builder-preview-media { position: relative; overflow: hidden; }
+.builder-preview-media > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.builder-preview-media > b {
+  z-index: 1;
+  right: 10px;
+  bottom: 10px;
+  margin-top: 0;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, .72);
+  color: #fff;
+}
 .automation-builder { min-width: 0; container-type: inline-size; }
 .automation-builder :focus-visible { outline: 2px solid var(--d-focus, #80b6ff); outline-offset: 3px; }
 .builder-layout { grid-template-columns: minmax(0, 1fr) 390px; }
