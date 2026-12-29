@@ -27,10 +27,10 @@ export const automationOptions: AutomationOption[] = [
   {
     id: 'comments',
     title: 'Post & Reel Comments',
-    description: 'Draft only. Preview comment replies and private messages.',
+    description: 'Reply publicly or by DM on one post or all posts and Reels.',
     categories: ['popular', 'all', 'templates'],
     trigger: 'A customer comments on a post or reel',
-    action: 'Reply publicly, then continue in a private message',
+    action: 'Send a private message, a public reply, or both',
   },
   {
     id: 'stories',

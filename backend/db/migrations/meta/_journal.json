@@ -57,6 +57,13 @@
       "when": 1798476595711,
       "tag": "0007_instagram_chat_automations",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798561064124,
+      "tag": "0008_instagram_comment_replies",
+      "breakpoints": true
     }
   ]
 }

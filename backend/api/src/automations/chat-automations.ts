@@ -269,7 +269,7 @@ export async function setChatAutomationStatus(db: Db, workspace: string, id: str
 }
 
 export async function deleteChatAutomation(db: Db, workspace: string, id: string) {
-  const result = await db.query('delete from automations where workspace_id=$1 and id=$2', [workspace, id])
+  const result = await db.query("delete from automations where workspace_id=$1 and id=$2 and trigger_type='INCOMING_MESSAGE'", [workspace, id])
   if (!result.rowCount) problem(404, 'AUTOMATION_NOT_FOUND', 'Automation not found.')
 }
 

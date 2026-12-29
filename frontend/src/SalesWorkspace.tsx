@@ -8,6 +8,7 @@ import { ContactsScreen } from './ContactsScreen'
 import { StatsScreen } from './StatsScreen'
 import { readPublishPopup } from './publish-popup'
 import { AutomationEditor } from './AutomationEditor'
+import type { SavedCommentAutomation } from '../../backend/packages/contracts/src/sales'
 import { ChatAutomationEditor } from './ChatAutomationEditor'
 import type { AutomationOptionId } from './AutomationSelectionModal'
 import './sales.css'
@@ -17,8 +18,8 @@ type SalesPage = 'home' | 'catalog' | 'inbox' | 'automations' | 'automation-edit
 type MerchantKnowledge = { business: BusinessSettings; policies: { kind: PolicyKind; text: string }[] }
 type Media = { id: string; caption: string | null; permalink: string | null; products: string[] }
 type Thread = { id: string; customer: string | null; product: string | null; state: string; paused: boolean }
-type Message = { id: string; kind: 'COMMENT' | 'DM' | 'HUMAN'; body: string; occurred_at: string; state: string; decision: SalesDecision | null;
-  delivery: string | null; error: string | null; outbound: string | null; sent_at: string | null; attempts: number | null; provider_reply_id: string | null }
+type Delivery = { delivery_type: string; delivery: string; error: string | null; outbound: string; sent_at: string | null; attempts: number; provider_reply_id: string | null }
+type Message = { id: string; kind: 'COMMENT' | 'DM' | 'HUMAN'; body: string; occurred_at: string; state: string; decision: SalesDecision | null; deliveries: Delivery[] }
 type Detail = Thread & { messages: Message[]; evidence: { id: string; name: string; sku: string; verified_at: string | null; facts: CatalogInput }[] }
 const policies: PolicyKind[] = ['shipping', 'delivery', 'return', 'exchange', 'payment', 'faq']
 const empty: CatalogInput = { sku: '', name: '', description: '', category: 'footwear', currency: 'INR', price: null,
@@ -65,6 +66,11 @@ function Read<T>({ result, children }: { result: { data?: T; error: string }; ch
 
 type Write = (path: string, body: unknown, refresh?: boolean) => Promise<boolean>
 
+function EditComment({ id, ...props }: React.ComponentProps<typeof AutomationEditor> & { id: string }) {
+  const result = useSalesRead<SavedCommentAutomation>(props.api, `comment-automations/${encodeURIComponent(id)}`, 0)
+  return <Read result={result}>{publication => <AutomationEditor {...props} publication={publication} />}</Read>
+}
+
 export function SalesWorkspace({ page, workspace, editId, connection = null, connectionLoading = false, getToken, homeSetup,
   onPageChange = () => {}, onNewAutomation = () => onPageChange('automations'), onCreateAutomation }: {
   page: SalesPage
@@ -107,8 +113,10 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
       onPublished={name => { showPublished(name); onPageChange('automations') }} onBack={() => onPageChange('automations')} />
   }
   if (page === 'automation-editor' || page === 'story-editor') {
-    return <AutomationEditor key={page} workspace={workspace} connection={connection} connectionLoading={connectionLoading}
-      type={page === 'story-editor' ? 'STORY_REPLY' : 'COMMENT_TO_DM'} api={api} onBack={() => onPageChange('automations')} />
+    const props = { workspace, connection, connectionLoading, api, onBack: () => onPageChange('automations'),
+      onPublished: (name: string) => { showPublished(name); onPageChange('automations') } }
+    if (page === 'automation-editor' && editId) return <EditComment key={editId} id={editId} {...props} />
+    return <AutomationEditor key={page} {...props} type={page === 'story-editor' ? 'STORY_REPLY' : 'COMMENT_TO_DM'} />
   }
 
   if (page === 'home') return <section className="sales-panel sales-panel--home" aria-label="Workspace overview">
@@ -118,7 +126,8 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
 
   if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner}
     saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} publishedName={publishedName}
-    onDismissPublished={() => setPublishedName(null)} onPublished={showPublished} onEdit={id => onPageChange('chat-editor', id)}
+    onDismissPublished={() => setPublishedName(null)} onPublished={showPublished}
+    onEdit={item => onPageChange(item.type === 'COMMENT_TO_DM' ? 'automation-editor' : 'chat-editor', item.id)}
     onCreateAutomation={onCreateAutomation ?? (type => {
       if (type === 'comments') onPageChange('automation-editor')
       if (type === 'stories') onPageChange('story-editor')
@@ -142,13 +151,14 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
 function AutomationDashboard({ api, revision, write, owner, saving, saveError, onRetry, onCreateAutomation, onEdit,
   publishedName, onPublished, onDismissPublished }: {
   api: SalesApi; revision: number; write: Write; owner: boolean; saving: boolean; saveError: string; onRetry: () => void
-  onCreateAutomation: (type: AutomationOptionId) => void; onEdit: (id: string) => void
+  onCreateAutomation: (type: AutomationOptionId) => void; onEdit: (item: PublishedAutomation) => void
   publishedName: string | null; onPublished: (name: string) => void; onDismissPublished: () => void
 }) {
-  const { data, error } = useSalesRead<PublishedAutomation[]>(api, 'chat-automations?range=7d', revision, true)
+  const { data, error } = useSalesRead<PublishedAutomation[]>(api, 'automations?range=7d', revision, true)
   async function toggleAutomation(item: PublishedAutomation) {
     const resume = item.status === 'paused'
-    const saved = await write(`chat-automations/${item.id}/${resume ? 'resume' : 'pause'}`, {})
+    const resource = item.type === 'COMMENT_TO_DM' ? 'comment-automations' : 'chat-automations'
+    const saved = await write(`${resource}/${item.id}/${resume ? 'resume' : 'pause'}`, {})
     if (saved && resume) onPublished(item.name)
   }
 
@@ -363,10 +373,14 @@ function Inbox({ api, revision, write, operator, owner }: { api: SalesApi; revis
         <p>{product.verified_at ? formatDate(product.verified_at) : 'Unverified'} · <a href={product.facts.url} target="_blank" rel="noreferrer">Product page</a></p></details>)}
       {thread.messages.map(item => <article className="sales-message" key={item.id}>
         <small>{item.kind === 'COMMENT' ? 'Instagram comment' : item.kind === 'HUMAN' ? 'Merchant message' : 'Direct message'} · {formatDate(item.occurred_at)}</small><p>{item.body}</p>
-        {item.outbound && <><strong>{item.sent_at ? 'Sent reply' : 'Outbound reply'}</strong><p>{item.outbound}</p>
-          {item.provider_reply_id && <small>Instagram message {item.provider_reply_id}</small>}
-          {!!item.attempts && <p><small>{item.attempts} delivery {item.attempts === 1 ? 'attempt' : 'attempts'}</small></p>}</>}
-        {item.decision && <p>{label(item.decision.reason_code)} · {label(item.delivery ?? item.state)}{item.error && ` · ${label(item.error)}`}</p>}
+        {item.deliveries.map(reply => <div key={reply.delivery_type}>
+          <strong>{reply.delivery_type === 'PUBLIC_REPLY' ? 'Public reply' : 'Direct message'} · {label(reply.delivery)}</strong>
+          <p>{reply.outbound}</p>
+          {reply.provider_reply_id && <small>Instagram ID {reply.provider_reply_id}</small>}
+          {!!reply.attempts && <p><small>{reply.attempts} delivery {reply.attempts === 1 ? 'attempt' : 'attempts'}</small></p>}
+          {reply.error && <p>{label(reply.error)}</p>}
+        </div>)}
+        {item.decision && <p>{label(item.decision.reason_code)} · {label(item.state)}</p>}
         {item.state === 'REVIEW' && item.decision?.reply_text && <Review item={item} paused={thread.paused} write={write} operator={operator} />}
       </article>)}
       <Pagination offset={historyOffset} count={thread.messages.length} setOffset={setHistoryOffset} />

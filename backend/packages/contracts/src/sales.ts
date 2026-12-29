@@ -1,5 +1,7 @@
 export type PublishedAutomation = {
   id: string
+  type: 'INCOMING_MESSAGE' | 'COMMENT_TO_DM'
+  mediaId: string | null
   name: string
   trigger: { mode: 'exact' | 'contains' | 'starts_with' | 'any'; keywords: string[] }
   status: 'live' | 'paused' | 'blocked'
@@ -9,6 +11,35 @@ export type PublishedAutomation = {
   replies: number
   clicks: number
   clickRate: number | null
+}
+
+export type CommentAutomation = {
+  type: 'COMMENT_TO_DM'
+  accountId: string
+  name: string
+  mediaSelectionMode: 'specific' | 'any'
+  selectedMediaId: string | null
+  keywordMode: 'keywords' | 'any'
+  keywordMatch: 'contains' | 'exact'
+  keywords: string[]
+  publicReply: { enabled: boolean; mode: 'manual'; replies: string[] }
+  delay: { enabled: boolean; duration: number; unit: 'seconds' | 'minutes' }
+  directMessage: { enabled: boolean; text: string; buttons: { id: string; label: string; url: string }[] }
+}
+
+export type SavedCommentAutomation = CommentAutomation & { id: string; version: number; publishedAt: string }
+
+export function matchesComment(comment: string, rule: Pick<CommentAutomation, 'keywords' | 'keywordMode' | 'keywordMatch'>) {
+  const normalized = comment.trim().toLowerCase()
+  if (!normalized) return false
+  if (rule.keywordMode === 'any') return true
+  return rule.keywords.some(raw => {
+    const keyword = raw.trim().toLowerCase()
+    if (!keyword) return false
+    if (rule.keywordMatch === 'contains') return normalized.includes(keyword)
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(?:^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, 'u').test(normalized)
+  })
 }
 
 export type Availability = 'in_stock' | 'out_of_stock' | 'unknown'

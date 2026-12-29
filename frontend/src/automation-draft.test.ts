@@ -5,6 +5,7 @@ import {
   draftHistoryReducer,
   loadAutomationDraft,
   persistAutomationDraft,
+  toggleDirectMessage,
   validateAutomationDraft,
 } from './automation-draft'
 
@@ -14,6 +15,17 @@ describe('comment-to-DM automation draft', () => {
     expect(commentMatchesDraft('Please send the PRICE', draft)).toBe(true)
     expect(commentMatchesDraft('Is it priceless?', { ...draft, keywordMatch: 'exact' })).toBe(false)
     expect(commentMatchesDraft('What is the price?', { ...draft, keywordMatch: 'exact' })).toBe(true)
+    expect(commentMatchesDraft('Send C++ info!', { ...draft, keywords: ['c++ info'], keywordMatch: 'exact' })).toBe(true)
+    expect(commentMatchesDraft('Send C info!', { ...draft, keywords: ['c++ info'], keywordMatch: 'exact' })).toBe(false)
+  })
+
+  it('removes the default promise of a DM for public-only replies and keeps custom replies', () => {
+    const draft = createAutomationDraft('workspace')
+    draft.publicReply.replies.push('Welcome!')
+    const updated = toggleDirectMessage(draft, false)
+    expect(updated.directMessage.enabled).toBe(false)
+    expect(updated.publicReply.replies).toEqual(['Thanks for your interest!', 'Welcome!'])
+    expect(validateAutomationDraft({ ...updated, mediaSelectionMode: 'any' }, true)).toEqual([])
   })
 
   it('requires connected media, keywords and a valid response before publishing', () => {

@@ -8,6 +8,7 @@ import { AutomationEditor } from './AutomationEditor'
 
 describe('Narrial automations screen', () => {
   const item: PublishedAutomation = {
+    type: 'INCOMING_MESSAGE', mediaId: null,
     id: 'id1', name: 'Welcome flow', status: 'live', trigger: { mode: 'contains', keywords: ['hello'] },
     publishedAt: '2026-12-25T12:00:00Z', hits: 8, replies: 10, clicks: 0, clickRate: null, dailyHits: [0, 0, 0, 0, 0, 2, 6],
   }

@@ -4,6 +4,7 @@ import { DashboardHome, type DashboardSummary } from './DashboardHome'
 
 const summary: DashboardSummary = {
   automations: [{
+    type: 'INCOMING_MESSAGE', mediaId: null,
     id: 'a1', name: 'Shop hours', trigger: { mode: 'exact', keywords: ['hours'] }, status: 'live',
     publishedAt: '2026-12-25T12:00:00Z', hits: 8, replies: 10, clicks: 5, clickRate: 83.333, dailyHits: [0, 0, 0, 0, 0, 2, 6],
   }],

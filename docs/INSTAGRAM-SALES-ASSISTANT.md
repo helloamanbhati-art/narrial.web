@@ -19,6 +19,12 @@ Merchant routes are relative to `/api/workspaces/{workspaceId}/sales/`. Requests
 | Inbox | `POST conversations/{id}/control`, `POST conversations/{id}/delete` | `{ action: "pause" | "resume" | "resolve" }` or owner-only `{ confirmed: true }` for local deletion |
 | Automation | `GET automation`, `POST automation` | Readiness and current state. Writes accept `{ enabled }`. |
 | Automation | `POST preview` | `{ text, mediaId? }` returns a deterministic decision without dispatching a message. |
+| Automations | `GET automations?range=7d` | Published and paused chat and comment rules with recorded hits, sends and clicks |
+| Comment replies | `POST comment-automations/publish` | A `CommentAutomation` with a unique UUID `id` and `version` of zero for a new rule, or the saved version for edits |
+| Comment replies | `GET comment-automations/{id}` | Saved rule, publication time and current edit version |
+| Comment replies | `POST comment-automations/{id}/pause`, `POST comment-automations/{id}/resume` | Empty JSON object |
+
+Published comment rules run independently of the catalog assistant switch. A new top-level comment can trigger one rule. A matching post-specific rule takes priority over a matching all-posts rule. Private replies are sent first when enabled. A public reply is queued only after Meta accepts the private reply, or immediately after matching for public-only rules subject to the configured delay. Repeated notifications are deduplicated. Pausing or republishing cancels queued work for the previous version. The inbox groups both deliveries under the original comment. See [deployment and tester setup](../DEPLOYMENT.md#enable-instagram-comment-replies).
 
 Meta sends verification and notifications to `/api/webhooks/instagram`. The callback verifies the exact request bytes. Private replies address the comment ID and expire seven days after comment creation. DM responses address the messaging sender’s Instagram-scoped ID and expire 24 hours after the customer’s message. [Meta webhook setup](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup) · [Meta private replies](https://developers.facebook.com/documentation/instagram-platform/private-replies)
 

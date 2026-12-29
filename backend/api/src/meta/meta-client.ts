@@ -9,7 +9,7 @@ export type MetaAccount = Readonly<{
   expiresAt: Date | null
 }>
 
-export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture' | 'business_profile' | 'sales_comment' | 'stories'
+export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture' | 'business_profile' | 'sales_comment' | 'stories' | 'comment_subscription' | 'comment_media'
 
 export type InstagramBusinessProfile = Readonly<{
   username: string
@@ -177,26 +177,45 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
       const cursor = paging?.next && isRecord(paging.cursors) ? boundedString(paging.cursors.after, 2048) : null
       return { items, nextCursor: cursor === after ? null : cursor }
     },
+    async prepareCommentAutomation(account: string, mediaId: string | null, token: string) {
+      const headers = { Authorization: `Bearer ${token}` }
+      if (mediaId) {
+        const url = new URL(mediaId, config.graphEndpoint)
+        url.searchParams.set('fields', 'id,owner,media_product_type')
+        const media = await requestJson(fetcher, url, { headers }, 'comment_media', 5000)
+        if (media.id !== mediaId || !isRecord(media.owner) || media.owner.id !== account ||
+            !['FEED', 'REELS'].includes(String(media.media_product_type))) throw new MetaProviderError({ stage: 'comment_media' })
+      }
+      const result = await requestJson(fetcher, new URL(`${account}/subscribed_apps`, config.graphEndpoint), {
+        method: 'POST', headers, body: new URLSearchParams({ subscribed_fields: 'comments,messages' }),
+      }, 'comment_subscription', 5000)
+      if (result.success !== true) throw new MetaProviderError({ stage: 'comment_subscription' })
+    },
     async getSalesComment(commentId: string, accessToken: string) {
       const url = new URL(commentId, config.graphEndpoint)
-      url.searchParams.set('fields', 'id,media,from,timestamp,text')
+      url.searchParams.set('fields', 'id,media,from,timestamp,text,parent_id')
       const row = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${accessToken}` } }, 'sales_comment', 5000)
       const media = isRecord(row.media) ? row.media : {}
       const from = isRecord(row.from) ? row.from : {}
-      return { id: row.id, media: media.id, author: from.id, text: row.text, time: safeIsoDate(row.timestamp) }
+      return { id: row.id, media: media.id, author: from.id, text: row.text, time: safeIsoDate(row.timestamp), parent: row.parent_id }
     },
     // Unified Login Instagram Private Replies and text Send API share the account's messages edge.
     async sendSalesMessage(input: SalesSendInput): Promise<SalesSendResult> {
       if (![input.account, input.customer, input.recipient].every(value => /^\d{1,30}$/.test(value)) ||
         !input.text.trim() || Buffer.byteLength(input.text) > 1000) return { status: 'PERMANENT_FAILURE', code: 'INVALID_DELIVERY_INPUT' }
       try {
-        const response = await fetcher(new URL(`${input.account}/messages`, config.graphEndpoint), {
+        const publicReply = input.kind === 'PUBLIC_REPLY'
+        const response = await fetcher(new URL(publicReply ? `${input.recipient}/replies` : `${input.account}/messages`, config.graphEndpoint), {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(7500),
           headers: { Authorization: `Bearer ${input.token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ recipient: input.kind === 'COMMENT' ? { comment_id: input.recipient } : { id: input.recipient }, message: { text: input.text } }),
+          body: JSON.stringify(publicReply ? { message: input.text } :
+            { recipient: input.kind === 'COMMENT' ? { comment_id: input.recipient } : { id: input.recipient }, message: { text: input.text } }),
         })
         const row: unknown = await response.json().catch(() => null)
-        if (response.ok && isRecord(row) && typeof row.message_id === 'string' && row.message_id.length <= 240 &&
+        if (publicReply && response.ok && isRecord(row) && typeof row.id === 'string' && /^\d{1,30}$/.test(row.id)) {
+          return { status: 'SENT', messageId: row.id }
+        }
+        if (!publicReply && response.ok && isRecord(row) && typeof row.message_id === 'string' && row.message_id.length <= 240 &&
             row.recipient_id === input.customer) return { status: 'SENT', messageId: row.message_id }
         if (response.ok || response.status >= 500 || response.status === 408) return { status: 'UNKNOWN', code: 'META_OUTCOME_UNKNOWN' }
         const error = isRecord(row) && isRecord(row.error) ? row.error : {}
@@ -209,7 +228,7 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
   }
 }
 
-export type SalesSendInput = { account: string; customer: string; recipient: string; kind: 'COMMENT' | 'DM'; token: string; text: string }
+export type SalesSendInput = { account: string; customer: string; recipient: string; kind: 'COMMENT' | 'DM' | 'PUBLIC_REPLY'; token: string; text: string }
 export type SalesSendResult =
   | { status: 'SENT'; messageId: string }
   | { status: 'RETRYABLE_FAILURE' | 'PERMANENT_FAILURE' | 'UNKNOWN'; code: string }

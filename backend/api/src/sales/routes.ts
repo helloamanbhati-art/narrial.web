@@ -11,6 +11,7 @@ import { audit, igId, object, problem, transaction, uuid, type Database } from '
 import { decide } from './decision.js'
 import { loadSalesInput, queueSalesReply, validEditedReply } from './pipeline.js'
 import { publishedAutomations } from '../automations/published-automations.js'
+import { changeCommentStatus, getCommentAutomation, publishCommentAutomation } from '../automations/comment-automations.js'
 import { decodeJson, readBody } from './webhook.js'
 import {
   deleteChatAutomation,
@@ -42,7 +43,7 @@ export function createSalesRoutes(options: {
   authorizer: WorkspaceAuthorizer
   identityResolver: IdentityResolver
   connections: InstagramConnectionStore
-  meta: Pick<ReturnType<typeof createMetaClient>, 'getBusinessProfile' | 'getActiveStories'>
+  meta: Pick<ReturnType<typeof createMetaClient>, 'getBusinessProfile' | 'getActiveStories' | 'prepareCommentAutomation'>
   encryptionKey: Uint8Array
   accounts: ReadonlySet<string>
   aiConfigured: boolean
@@ -159,9 +160,14 @@ export function createSalesRoutes(options: {
         await authorize('POLICY_READ')
         return readiness(workspace)
       }
-      if (path === 'chat-automations') {
+      if (path === 'chat-automations' || path === 'automations') {
         await authorize('METRICS_READ')
         return publishedAutomations(db, workspace, options.accounts, metricCutoff(url.searchParams.get('range')).cutoff)
+      }
+      const comment = /^comment-automations\/([^/]+)$/.exec(path)
+      if (comment) {
+        await authorize('POLICY_READ')
+        return getCommentAutomation(db, workspace, comment[1])
       }
       if (path === 'chat-automations/draft') {
         await authorize('POLICY_READ')
@@ -185,7 +191,7 @@ export function createSalesRoutes(options: {
             and ($2::timestamptz is null or a.sent_at >= $2)) as handled,
           (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null
             and a.final_text like '%https://%' and ($2::timestamptz is null or a.sent_at >= $2)) as links,
-          (select count(*)::int from reply_actions a join sales_inquiries i
+          (select count(distinct i.id)::int from reply_actions a join sales_inquiries i
             on (i.workspace_id,i.id)=(a.workspace_id,a.inquiry_id)
             where a.workspace_id=$1 and a.state='SENT' and i.kind='COMMENT'
             and ($2::timestamptz is null or a.sent_at >= $2)) as "commentReplies",
@@ -250,15 +256,24 @@ export function createSalesRoutes(options: {
           where s.workspace_id=$1 and s.id=$2`, [workspace, thread[1]])
         if (!conversation) problem(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found.')
         const { rows: messages } = await db.query(`select i.id,i.kind,i.body,i.occurred_at,i.state,i.decision,
-          a.state as delivery,a.last_error_code as error,a.final_text as outbound,a.attempts,a.sent_at,a.provider_reply_id
-          from sales_inquiries i left join reply_actions a on (a.workspace_id,a.inquiry_id)=(i.workspace_id,i.id)
+          array(select json_build_object('delivery_type',a.type,'delivery',a.state,'error',a.last_error_code,
+            'outbound',a.final_text,'attempts',a.attempts,'sent_at',a.sent_at,'provider_reply_id',a.provider_reply_id)
+            from reply_actions a where (a.workspace_id,a.inquiry_id)=(i.workspace_id,i.id)
+            order by a.type='PUBLIC_REPLY',a.created_at) as deliveries
+          from sales_inquiries i
           where i.workspace_id=$1 and i.conversation_id=$2 order by i.occurred_at desc,i.id desc limit 50 offset $3`, [workspace, thread[1], page])
         const evidence = await db.query(`select id,name,sku,version,verified_at,facts from catalog_products
           where workspace_id=$1 and id=any($2::uuid[])`, [workspace, [...new Set(messages.flatMap(message => message.decision?.product_ids ?? []))]])
-        return { ...conversation, messages: messages.reverse(), evidence: evidence.rows }
+        // Keep the original single-delivery fields for older inbox clients.
+        return { ...conversation, messages: messages.reverse().map(message => ({ ...message, ...message.deliveries[0] })), evidence: evidence.rows }
       }
     }
     if (request.method === 'POST') {
+      if (path === 'comment-automations/publish') return command('AUTOMATION_MANAGE', (client, body, actor) =>
+        publishCommentAutomation(client, workspace, actor, body, options))
+      const commentState = /^comment-automations\/([^/]+)\/(pause|resume)$/.exec(path)
+      if (commentState) return command('AUTOMATION_MANAGE', client =>
+        changeCommentStatus(client, workspace, commentState[1], commentState[2] === 'resume', options))
       if (path === 'chat-automations') return command('AUTOMATION_MANAGE', (client, body, actor) =>
         saveChatAutomation(client, workspace, actor, body))
       const chatUpdate = /^chat-automations\/([^/]+)$/.exec(path)
@@ -354,11 +369,16 @@ export function createSalesRoutes(options: {
           [workspace, control[1], action !== 'resume', action === 'pause' ? 'HUMAN_HANDLING' : action === 'resolve' ? 'RESOLVED' : 'AI_HANDLING'])
         if (!result.rowCount) problem(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found.')
         if (action !== 'resume') {
-          await client.query(`update sales_inquiries set state='REVIEW',updated_at=now()
+          await client.query(`update automation_executions e set status='FAILED',error_code='MERCHANT_PAUSED',completed_at=now(),updated_at=now()
+            from sales_inquiries i where i.workspace_id=$1 and i.conversation_id=$2 and i.state='READY'
+            and i.decision->>'reason_code'='PUBLISHED_COMMENT_AUTOMATION' and e.workspace_id=i.workspace_id
+            and e.current_step_id=i.id::text and e.automation_id::text=i.decision->>'automation_id' and e.status='RUNNING'`, [workspace, control[1]])
+          await client.query(`update sales_inquiries set state=case when decision->>'reason_code'='PUBLISHED_COMMENT_AUTOMATION'
+            then 'IGNORED' else 'REVIEW' end,updated_at=now()
             where workspace_id=$1 and conversation_id=$2 and state='READY'`, [workspace, control[1]])
           await client.query(`update reply_actions a set state='CANCELLED',last_error_code='MERCHANT_PAUSED',updated_at=now()
             from sales_inquiries i where (i.workspace_id,i.id)=(a.workspace_id,a.inquiry_id)
-            and i.workspace_id=$1 and i.conversation_id=$2 and a.state in ('PENDING','RETRYABLE_FAILURE')`, [workspace, control[1]])
+            and i.workspace_id=$1 and i.conversation_id=$2 and a.state in ('PENDING','RETRYABLE_FAILURE','CLAIMED')`, [workspace, control[1]])
         }
         return null
       })

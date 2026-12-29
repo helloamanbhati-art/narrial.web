@@ -4,6 +4,7 @@ import type { MetaConfig } from '../meta/config.js'
 import { encryptAccessToken } from '../meta/token-encryption.js'
 import { igId, object, problem, transaction, type Database } from './db.js'
 import { executePublishedChatAutomation } from '../automations/chat-execution.js'
+import { executePublishedComment } from '../automations/comment-execution.js'
 
 type InstagramEvent = {
   account: string
@@ -38,7 +39,7 @@ export function normalizeInstagram(payload: unknown, now = Date.now()): Instagra
       const entry = object(raw)
       const account = id(entry.id)
       if (!account) continue
-      const commentTime = timestamp(entry.time, 1000, now)
+      const commentTime = timestamp(entry.time, 1000, now) ?? timestamp(entry.time, 1, now)
       const changes = list(entry.changes).map(object)
       for (const change of changes) {
         const value = object(change.value)
@@ -48,7 +49,7 @@ export function normalizeInstagram(payload: unknown, now = Date.now()): Instagra
         const comment = id(value.comment_id ?? value.id)
         const mediaId = id(media.id)
         const text = body(value.text)
-        if (change.field !== 'comments' || !commentTime || !author || author === account || author === value.self_ig_scoped_id ||
+        if (change.field !== 'comments' || !commentTime || !author || author === account || author === value.self_ig_scoped_id || value.parent_id ||
             !comment || !mediaId || !text || media.ad_id || value.is_deleted === true || value.is_echo === true ||
             (value.verb !== undefined && value.verb !== 'add') ||
             (media.media_product_type && !['REELS', 'FEED'].includes(String(media.media_product_type)))) continue
@@ -153,20 +154,18 @@ export async function acceptWebhook(db: Database, config: MetaConfig, signature:
         on conflict (provider,deduplication_key) do nothing returning id`,
       [workspace, key, event.id, JSON.stringify(encryptAccessToken(JSON.stringify(event), config.tokenEncryptionKey)), connection.retention_days])
       if (!receipt.rows[0]) return
-      if (event.kind === 'DM') {
-        // Serialize queueing with publish and pause before locking the conversation.
-        await client.query('select id from workspaces where id=$1 for no key update', [workspace])
-      }
+      // Serialize queueing with publish and pause before locking the conversation.
+      await client.query('select id from workspaces where id=$1 for no key update', [workspace])
       const contact = await client.query<{id: string}>(`insert into contacts
         (workspace_id,connection_id,external_user_id,username_snapshot,first_seen_at,last_seen_at)
         values ($1,$2,$3,$4,$5,$5) on conflict (connection_id,external_user_id) do update
         set last_seen_at=greatest(contacts.last_seen_at,excluded.last_seen_at),
         username_snapshot=coalesce(contacts.username_snapshot,excluded.username_snapshot) returning id`,
       [workspace, connection.id, event.customer, event.username, event.time])
-      const thread = await client.query<{id: string}>(`insert into sales_conversations
+      const thread = await client.query<{id: string; paused: boolean}>(`insert into sales_conversations
         (workspace_id,connection_id,account_id,contact_id,last_inbound_at) values ($1,$2,$3,$4,$5)
         on conflict (connection_id,account_id,contact_id) do update set
-        last_inbound_at=greatest(sales_conversations.last_inbound_at,excluded.last_inbound_at),updated_at=now() returning id`,
+        last_inbound_at=greatest(sales_conversations.last_inbound_at,excluded.last_inbound_at),updated_at=now() returning id,paused`,
       [workspace, connection.id, event.account, contact.rows[0].id, event.time])
       const inquiry = await client.query<{id: string}>(`insert into sales_inquiries
         (workspace_id,conversation_id,receipt_id,kind,provider_id,media_id,body,occurred_at)
@@ -176,6 +175,10 @@ export async function acceptWebhook(db: Database, config: MetaConfig, signature:
         workspaceId: workspace, connectionId: connection.id, conversationId: thread.rows[0].id,
         inquiryId: inquiry.rows[0].id, receiptId: receipt.rows[0].id, providerEventId: event.id,
         accountId: event.account, username: event.username, body: event.body,
+      })
+      if (event.kind === 'COMMENT' && event.media && !thread.rows[0].paused) await executePublishedComment(client, {
+        workspace, connection: connection.id, account: event.account, conversation: thread.rows[0].id,
+        inquiry: inquiry.rows[0].id, receipt: receipt.rows[0].id, comment: event.id, media: event.media, body: event.body, time: event.time,
       })
       if (event.kind === 'COMMENT') await client.query(`insert into media_items (workspace_id,connection_id,external_media_id,media_type)
         values ($1,$2,$3,$4) on conflict (connection_id,external_media_id) do nothing`, [workspace, connection.id, event.media, event.mediaType])

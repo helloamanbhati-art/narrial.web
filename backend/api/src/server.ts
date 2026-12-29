@@ -242,6 +242,7 @@ function sendRedirect(response: import('node:http').ServerResponse, destination:
 function getSafeStatus(error: unknown): number {
   if (error && typeof error === 'object' && 'status' in error) {
     const status = (error as { status?: unknown }).status
+    if (status === 502 && getSafeCode(error) === 'SUBSCRIPTION_FAILED') return status
     if (status === 401 || status === 403 || status === 404 || status === 409 || status === 413 || status === 422) return status
   }
   return 500

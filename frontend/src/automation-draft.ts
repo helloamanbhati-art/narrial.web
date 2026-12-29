@@ -1,3 +1,5 @@
+import { matchesComment, type SavedCommentAutomation } from '../../backend/packages/contracts/src/sales'
+
 export type MediaSelectionMode = 'specific' | 'any' | 'next'
 export type KeywordMode = 'keywords' | 'any'
 export type KeywordMatch = 'contains' | 'exact'
@@ -7,6 +9,8 @@ export type PreviewTab = 'post' | 'comments' | 'story' | 'dm'
 
 export type AutomationDraft = {
   id: string
+  publicationId?: string
+  version?: number
   type: AutomationType
   accountId: string | null
   name: string
@@ -26,6 +30,7 @@ export type AutomationDraft = {
   }
   delay: { enabled: boolean; duration: number; unit: 'seconds' | 'minutes' }
   directMessage: {
+    enabled: boolean
     text: string
     buttons: { id: string; label: string; url: string }[]
     quickReplies: string[]
@@ -42,13 +47,22 @@ export type DraftAction =
   | { type: 'redo' }
   | { type: 'restore'; draft: AutomationDraft }
 
+const defaultPublicReply = 'Thanks for your interest — check your DMs.'
+
+export function toggleDirectMessage(draft: AutomationDraft, enabled: boolean): AutomationDraft {
+  const replies = draft.publicReply.replies.map(reply =>
+    !enabled && reply === defaultPublicReply ? 'Thanks for your interest!' : reply)
+  return { ...draft, publicReply: { ...draft.publicReply, replies }, directMessage: { ...draft.directMessage, enabled } }
+}
+
 export function createAutomationDraft(workspaceId: string, type: AutomationType = 'COMMENT_TO_DM'): AutomationDraft {
   const story = type === 'STORY_REPLY'
   return {
     id: `${draftKind(type)}-${workspaceId}`,
+    publicationId: story ? undefined : crypto.randomUUID(),
     type,
     accountId: null,
-    name: story ? 'Story reply automation' : 'Comment to DM automation',
+    name: story ? 'Story reply automation' : 'Instagram comment replies',
     status: 'draft',
     mediaSelectionMode: 'specific',
     selectedMediaId: null,
@@ -58,13 +72,14 @@ export function createAutomationDraft(workspaceId: string, type: AutomationType 
     publicReply: {
       enabled: !story,
       mode: 'manual',
-      replies: ['Thanks for your interest — check your DMs.'],
+      replies: [defaultPublicReply],
       instructions: '',
       tone: 'friendly',
       examples: '',
     },
     delay: { enabled: false, duration: 5, unit: 'seconds' },
     directMessage: {
+      enabled: true,
       text: story ? 'Hey! Thanks for replying to our story. How can we help you today?'
         : 'Hey! Thanks for your interest. Here are the details you requested.',
       buttons: [],
@@ -78,17 +93,24 @@ export function createAutomationDraft(workspaceId: string, type: AutomationType 
 const draftKind = (type: AutomationType) => type === 'STORY_REPLY' ? 'story-reply' : 'comment-to-dm'
 const storageKey = (workspaceId: string, type: AutomationType) => `narrial:${draftKind(type)}:${workspaceId}`
 
-export function loadAutomationDraft(workspaceId: string, type: AutomationType = 'COMMENT_TO_DM'): AutomationDraft {
+export function loadAutomationDraft(workspaceId: string, type: AutomationType = 'COMMENT_TO_DM', publication?: SavedCommentAutomation): AutomationDraft {
   const fallback = createAutomationDraft(workspaceId, type)
+  if (publication) {
+    const { id, publishedAt, ...config } = publication
+    Object.assign(fallback, { ...config, publicationId: id, updatedAt: publishedAt,
+      publicReply: { ...fallback.publicReply, ...config.publicReply },
+      directMessage: { ...fallback.directMessage, ...config.directMessage } })
+  }
   if (typeof window === 'undefined') return fallback
   try {
-    const raw = window.localStorage.getItem(storageKey(workspaceId, type))
+    const raw = window.localStorage.getItem(draftKey(workspaceId, fallback))
     if (!raw) return fallback
     const saved = JSON.parse(raw) as Partial<AutomationDraft>
-    if (saved.id !== fallback.id || typeof saved.name !== 'string') return fallback
+    if (saved.id !== fallback.id || typeof saved.name !== 'string' || saved.version !== fallback.version) return fallback
     return {
       ...fallback,
       ...saved,
+      publicationId: publication?.id ?? saved.publicationId ?? fallback.publicationId,
       type,
       publicReply: { ...fallback.publicReply, ...saved.publicReply },
       delay: { ...fallback.delay, ...saved.delay },
@@ -99,8 +121,16 @@ export function loadAutomationDraft(workspaceId: string, type: AutomationType = 
   }
 }
 
+function draftKey(workspaceId: string, draft: AutomationDraft) {
+  return storageKey(workspaceId, draft.type) + (draft.version ? `:${draft.publicationId}` : '')
+}
+
 export function persistAutomationDraft(workspaceId: string, draft: AutomationDraft) {
-  window.localStorage.setItem(storageKey(workspaceId, draft.type), JSON.stringify(draft))
+  window.localStorage.setItem(draftKey(workspaceId, draft), JSON.stringify(draft))
+}
+
+export function clearPublishedDraft(workspaceId: string, draft: AutomationDraft) {
+  window.localStorage.removeItem(draftKey(workspaceId, draft))
 }
 
 export function draftHistoryReducer(state: DraftHistory, action: DraftAction): DraftHistory {
@@ -122,11 +152,7 @@ export function draftHistoryReducer(state: DraftHistory, action: DraftAction): D
 }
 
 export function commentMatchesDraft(comment: string, draft: AutomationDraft) {
-  if (draft.keywordMode === 'any') return comment.trim().length > 0
-  const normalized = comment.toLocaleLowerCase()
-  return draft.keywords.some(keyword => draft.keywordMatch === 'exact'
-    ? normalized.split(/[^\p{L}\p{N}_]+/u).includes(keyword.toLocaleLowerCase())
-    : normalized.includes(keyword.toLocaleLowerCase()))
+  return matchesComment(comment, draft)
 }
 
 export function validateAutomationDraft(draft: AutomationDraft, connected: boolean, storyContext?: {
@@ -151,9 +177,16 @@ export function validateAutomationDraft(draft: AutomationDraft, connected: boole
   if (story && draft.mediaSelectionMode === 'next') issues.push('Choose a specific story or any story.')
   if (draft.keywordMode === 'keywords' && !draft.keywords.length) issues.push('Add at least one trigger keyword.')
   if (!story && draft.publicReply.enabled && draft.publicReply.mode === 'manual' && !draft.publicReply.replies.some(value => value.trim())) issues.push('Add a public reply.')
-  if (!story && draft.publicReply.enabled && draft.publicReply.mode === 'ai' && !draft.publicReply.instructions.trim()) issues.push('Add trusted business instructions for the AI reply.')
-  if (!draft.directMessage.text.trim()) issues.push('Add a direct message.')
-  if (draft.directMessage.text.length > 1_000) issues.push('Keep the direct message under 1,000 characters.')
+  if (!story && draft.publicReply.enabled && draft.publicReply.mode === 'ai') issues.push('Choose a manual public reply before publishing.')
+  if (!story && !draft.name.trim()) issues.push('Name this automation.')
+  if (!story && draft.mediaSelectionMode === 'next') issues.push('Choose a specific post or all posts.')
+  if (!story && !draft.directMessage.enabled && !draft.publicReply.enabled) issues.push('Enable a public reply or a direct message.')
+  if (!story && draft.steps.length) issues.push('Remove extra steps. A comment supports one private message.')
+  if (!story && draft.directMessage.enabled && draft.directMessage.quickReplies.length) issues.push('Remove quick replies before publishing.')
+  if (draft.directMessage.enabled) {
+    if (!draft.directMessage.text.trim()) issues.push('Add a direct message.')
+    if (new TextEncoder().encode(draft.directMessage.text).length > 1_000) issues.push('Keep the direct message within 1,000 bytes.')
+  }
   if (draft.delay.enabled && (!Number.isInteger(draft.delay.duration) || draft.delay.duration < 1 || draft.delay.duration > (draft.delay.unit === 'seconds' ? 900 : 15))) issues.push('Choose a delay between 1 second and 15 minutes.')
   return issues
 }

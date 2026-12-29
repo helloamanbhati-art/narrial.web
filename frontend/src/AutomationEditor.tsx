@@ -23,12 +23,15 @@ import {
   X,
 } from 'lucide-react'
 import type { InstagramConnection, Workspace } from './instagram-connection'
+import type { SavedCommentAutomation } from '../../backend/packages/contracts/src/sales'
 import type { SalesApi } from './sales-api'
 import {
+  clearPublishedDraft,
   commentMatchesDraft,
   draftHistoryReducer,
   loadAutomationDraft,
   persistAutomationDraft,
+  toggleDirectMessage,
   validateAutomationDraft,
   type AutomationDraft,
   type AutomationType,
@@ -137,7 +140,7 @@ function InstagramPreview({ tab, setTab, draft, media, story, account, avatar, t
         account={account} avatar={avatar} onTestReply={() => { setTab('dm'); requestAnimationFrame(() => document.getElementById('builder-test-reply')?.focus()) }} />}
       {tab === 'post' && <div className="builder-preview-panel is-post">
         {media ? <><div className="builder-preview-media"><ImageIcon />{media.previewUrl && <img key={media.previewUrl} src={media.previewUrl} alt="" referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true }} />}<b>{media.mediaType}</b></div><p>{media.caption || 'This post has no caption.'}</p>{media.permalink && <a href={media.permalink} target="_blank" rel="noreferrer">Open on Instagram <ExternalLink /></a>}</>
-          : <div className="builder-preview-empty"><ImageIcon /><strong>No post selected</strong><p>Select a post or Reel to preview it.</p></div>}
+          : <div className="builder-preview-empty"><ImageIcon /><strong>{draft.mediaSelectionMode === 'any' ? 'All posts and Reels' : 'No post selected'}</strong><p>{draft.mediaSelectionMode === 'any' ? 'New comments on any post or Reel can trigger this automation.' : 'Select a post or Reel to preview it.'}</p></div>}
       </div>}
       {tab === 'comments' && <div className="builder-preview-panel">
         <label className="builder-test-comment">Test a customer comment<input value={testComment} onChange={event => setTestComment(event.target.value)} placeholder="Is the price available?" /></label>
@@ -157,9 +160,11 @@ function InstagramPreview({ tab, setTab, draft, media, story, account, avatar, t
         </>}
         <div className="builder-dm-context">{isStory ? 'From a reply to your story' : 'From a comment on your post'}</div>
         {(!isStory || testComment.trim()) && <div className="builder-bubble is-customer">{testComment || 'Can you send the details?'}</div>}
-        {(!isStory || matches) && <>
+        {!draft.directMessage.enabled && <p className="builder-simulation-note">Direct messages are off.</p>}
+        {draft.directMessage.enabled && matches && <>
         <div className="builder-bubble is-business">{draft.directMessage.text || 'Your direct message will appear here.'}</div>
-        {draft.directMessage.buttons.map(button => <button className="builder-preview-action" type="button" key={button.id}>{button.label || 'Button'}</button>)}
+        {draft.directMessage.buttons.map(button => isStory ? <button className="builder-preview-action" type="button" key={button.id}>{button.label || 'Button'}</button>
+          : <span className="builder-preview-action" key={button.id}>{button.label} · {button.url}</span>)}
         {!!draft.directMessage.quickReplies.length && <div className="builder-preview-quick">{draft.directMessage.quickReplies.map(reply => isStory
           ? <button type="button" aria-pressed={chosenReply === reply} key={reply} onClick={() => setChosenReply(reply)}>{reply}</button>
           : <span key={reply}>{reply}</span>)}</div>}
@@ -173,16 +178,18 @@ function InstagramPreview({ tab, setTab, draft, media, story, account, avatar, t
   </aside>
 }
 
-export function AutomationEditor({ workspace, connection, connectionLoading = false, type = 'COMMENT_TO_DM', api, onBack }: {
+export function AutomationEditor({ workspace, connection, connectionLoading = false, type = 'COMMENT_TO_DM', api, onBack, publication, onPublished }: {
   workspace: Workspace
   connection: InstagramConnection | null
   connectionLoading?: boolean
   type?: AutomationType
   api: SalesApi
   onBack: () => void
+  publication?: SavedCommentAutomation
+  onPublished?: (name: string) => void
 }) {
   const isStory = type === 'STORY_REPLY'
-  const [history, dispatch] = useReducer(draftHistoryReducer, undefined, () => ({ past: [], present: loadAutomationDraft(workspace.id, type), future: [] }))
+  const [history, dispatch] = useReducer(draftHistoryReducer, undefined, () => ({ past: [], present: loadAutomationDraft(workspace.id, type, publication), future: [] }))
   const draft = history.present
   const [openCards, setOpenCards] = useState(() => new Set(isStory ? ['media'] : ['media', 'trigger', 'reply', 'message']))
   const [media, setMedia] = useState<InstagramMedia[]>([])
@@ -197,6 +204,8 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
   const [addingQuickReply, setAddingQuickReply] = useState(false)
   const quickReplyField = useRef<HTMLInputElement>(null)
   const [editingName, setEditingName] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const published = useRef(false)
   const [publishIssues, setPublishIssues] = useState<string[]>([])
   const [publishError, setPublishError] = useState('')
   const stepsMenu = useRef<HTMLDetailsElement>(null)
@@ -256,7 +265,7 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
   useLayoutEffect(() => { latestDraft.current = { draft, activeAccountId } }, [draft, activeAccountId])
   const persistLatest = useCallback(() => {
     const latest = latestDraft.current
-    if (persistedDraft.current === latest) return
+    if (published.current || persistedDraft.current === latest) return
     persistAutomationDraft(workspace.id, {
       ...latest.draft,
       accountId: latest.draft.accountId ?? latest.activeAccountId,
@@ -301,18 +310,32 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
       setQuickReplyInput('')
     }
   }
-  const attemptPublish = () => {
+  const attemptPublish = async () => {
+    if (publishing || published.current) return
     const issues = validateAutomationDraft(draft, connected, {
       accountId: activeAccountId,
       scopes: connection?.grantedScopes ?? [],
       storyAvailable: Boolean(selectedStory && (!selectedStory.expiresAt || Date.parse(selectedStory.expiresAt) > Date.now())),
     })
+    if (!isStory && keywordInput.trim() && draft.keywordMode === 'keywords') issues.push('Add the typed keyword or clear the input.')
+    setPublishError('')
     setPublishIssues(issues)
-    setPublishError(issues.length ? '' : isStory
-      ? 'Story Reply delivery is unavailable in this integration. You can save and test the draft on this device.'
-      : 'Comment automation delivery is unavailable. You can save and test the draft on this device.')
-    if (issues.length) setOpenCards(new Set(['media', 'trigger', 'reply', 'message']))
-    else save()
+    if (issues.length) { setOpenCards(new Set(['media', 'trigger', 'reply', 'message'])); return }
+    if (isStory) { save(); setPublishError('Story Reply delivery is unavailable in this integration. You can save and test the draft on this device.'); return }
+    setPublishing(true)
+    save()
+    try {
+      const result = await api.post<SavedCommentAutomation>('comment-automations/publish', {
+        ...draft, id: draft.publicationId, version: draft.version ?? 0, accountId: activeAccountId,
+      })
+      if (result.id !== draft.publicationId || !result.publishedAt) throw new Error('Could not confirm publication.')
+      published.current = true
+      try { clearPublishedDraft(workspace.id, draft) } catch { /* The server has already confirmed publication. */ }
+      if (onPublished) onPublished(result.name)
+      else onBack()
+    } catch (cause) {
+      setPublishError(cause instanceof Error ? cause.message : 'Could not publish. Please try again.')
+    } finally { setPublishing(false) }
   }
   const issueText = publishIssues.join(' ')
   const addStep = () => {
@@ -320,14 +343,14 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
     if (stepsMenu.current) stepsMenu.current.open = false
   }
 
-  return <div className={`automation-builder${isStory ? ' is-story-builder' : ''}`}>
+  return <div className={`automation-builder${isStory ? ' is-story-builder' : ''}`} inert={publishing} aria-busy={publishing}>
     <header className="builder-header">
       <div className="builder-title-group">
         <button type="button" className="builder-back" aria-label="Back to automations" onClick={onBack}><ArrowLeft /></button>
         <span className="builder-breadcrumb">Automations <b>/</b></span>
         {editingName ? <input ref={nameInput} className="builder-name-input" value={draft.name} maxLength={80} aria-label="Automation name" onChange={event => update(current => ({ ...current, name: event.target.value }))} onBlur={() => setEditingName(false)} onKeyDown={event => { if (event.key === 'Enter' || event.key === 'Escape') setEditingName(false) }} />
           : <button className="builder-name" type="button" onClick={() => setEditingName(true)}>{draft.name || 'Untitled automation'}</button>}
-        <span className="builder-status">Draft</span>
+        <span className="builder-status">{publication ? 'Editing published automation' : 'Draft'}</span>
       </div>
       <div className="builder-header-actions">
         <span className={`builder-save-state is-${saveState}`} aria-live="polite">{saveState === 'saving' ? <LoaderCircle /> : saveState === 'saved' ? <Check /> : <CircleAlert />}{saveState === 'saving' ? 'Saving' : saveState === 'saved' ? 'Saved on this device' : 'Save failed'}</span>
@@ -338,11 +361,11 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
           preview?.focus({ preventScroll: true })
           preview?.scrollIntoView()
         }}><MonitorSmartphone />Preview</button>
-        <button className="builder-publish" type="button" onClick={attemptPublish}>Publish</button>
+        <button className="builder-publish" type="button" disabled={publishing} onClick={() => void attemptPublish()}>{publishing ? 'Publishing…' : publication ? 'Republish' : 'Publish'}</button>
       </div>
     </header>
 
-    {(publishIssues.length > 0 || publishError) && <div className="builder-validation" role="alert"><CircleAlert /><span><strong>{publishError ? 'Publishing unavailable' : 'Finish setup before publishing'}</strong>{publishError || issueText}</span><button type="button" aria-label="Dismiss publishing message" onClick={() => { setPublishIssues([]); setPublishError('') }}><X /></button></div>}
+    {(publishIssues.length > 0 || publishError) && <div className="builder-validation" role="alert"><CircleAlert /><span><strong>{publishError ? 'Could not publish' : 'Finish setup before publishing'}</strong>{publishError || issueText}</span><button type="button" aria-label="Dismiss publishing message" onClick={() => { setPublishIssues([]); setPublishError('') }}><X /></button></div>}
     {saveState === 'failed' && <div className="builder-save-error" role="alert">The draft could not be saved on this device. <button type="button" onClick={save}>Retry save</button></div>}
 
     <div className="builder-layout">
@@ -350,7 +373,7 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
         <div className="builder-intro">
           {!isStory && <span>Comment automation</span>}
           <h1 ref={heading} tabIndex={-1}>{isStory ? 'Instagram Story Replies' : 'Turn comments into conversations'}</h1>
-          {!isStory && <p>Choose what starts this automation, then shape the public reply and private follow-up.</p>}
+          {!isStory && <p>Choose a post or all posts, then set up a public reply, a direct message, or both.</p>}
         </div>
         <section className="builder-section" aria-labelledby="builder-trigger-title">
           <header><span aria-hidden="true">1</span><div><h2 id="builder-trigger-title">{isStory ? 'Story trigger' : 'Trigger and public reply'}</h2>{!isStory && <p>Choose the Instagram activity that starts this workflow.</p>}</div><div className="builder-delay-top"><Clock3 />Response delay <Switch checked={draft.delay.enabled} label="Enable response delay" onChange={enabled => update(current => ({ ...current, delay: { ...current.delay, enabled } }))} /></div></header>
@@ -379,9 +402,9 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
                 setPreviewTab('story')
               }} /> : <p className="builder-support-note">Applies to eligible replies to any story on the connected account.</p>}
           </BuilderCard> : <BuilderCard icon={<ImageIcon />} title="Post or Reel" summary={draft.mediaSelectionMode === 'specific' ? selectedMedia ? '1 media selected' : 'Select media' : draft.mediaSelectionMode === 'any' ? 'Any post or Reel' : 'Next published post or Reel'} open={openCards.has('media')} onToggle={() => toggleCard('media')} invalid={publishIssues.some(issue => issue.startsWith('Select a post'))}>
-            <div className="builder-field-row"><label>Selection mode<select value={draft.mediaSelectionMode} onChange={event => update(current => ({ ...current, accountId: activeAccountId, mediaSelectionMode: event.target.value as AutomationDraft['mediaSelectionMode'], selectedMediaId: null }))}><option value="specific">A specific post or Reel</option><option value="any">Any post or Reel</option><option value="next">Next published post or Reel</option></select></label></div>
+            <div className="builder-field-row"><label>Selection mode<select value={draft.mediaSelectionMode} onChange={event => update(current => ({ ...current, accountId: activeAccountId, mediaSelectionMode: event.target.value as AutomationDraft['mediaSelectionMode'], selectedMediaId: null }))}><option value="specific">A specific post or Reel</option><option value="any">All posts and Reels</option>{draft.mediaSelectionMode === 'next' && <option value="next" disabled>Choose a post selection</option>}</select></label></div>
             {draft.mediaSelectionMode === 'specific' && <MediaGallery items={media} selectedId={draft.accountId === activeAccountId || draft.accountId === null ? draft.selectedMediaId : null} loading={mediaState === 'loading'} error={mediaError} onRetry={() => setMediaRevision(value => value + 1)} onSelect={id => { update(current => ({ ...current, accountId: activeAccountId, selectedMediaId: id })); setPreviewTab('post') }} />}
-            {draft.mediaSelectionMode !== 'specific' && <p className="builder-support-note"><CircleAlert />{draft.mediaSelectionMode === 'next' ? 'This mode will require backend support before publishing.' : 'The preview will use a generic post context until an event arrives.'}</p>}
+            {draft.mediaSelectionMode !== 'specific' && <p className="builder-support-note"><CircleAlert />{draft.mediaSelectionMode === 'next' ? 'Select one post or all posts to publish.' : 'Matches new comments on existing and future posts and Reels. Specific post rules take priority.'}</p>}
           </BuilderCard>}
 
           <BuilderCard icon={<MessageCircle />} title={isStory ? 'Trigger' : 'Comment trigger'} summary={draft.keywordMode === 'any' ? isStory ? 'Any story reply' : 'Any comment' : `${draft.keywords.length} ${draft.keywords.length === 1 ? 'keyword' : 'keywords'}`} open={openCards.has('trigger')} onToggle={() => toggleCard('trigger')} invalid={publishIssues.some(issue => issue.includes('trigger keyword'))}>
@@ -390,9 +413,11 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
           </BuilderCard>
 
           {!isStory && <BuilderCard icon={<Sparkles />} title="Public reply to comments" summary={draft.publicReply.enabled ? draft.publicReply.mode === 'ai' ? 'AI reply' : `${draft.publicReply.replies.length} manual ${draft.publicReply.replies.length === 1 ? 'reply' : 'replies'}` : 'Off'} open={openCards.has('reply')} onToggle={() => toggleCard('reply')} invalid={publishIssues.some(issue => issue.includes('public reply') || issue.includes('business instructions'))}>
-            <div className="builder-toggle-row"><span><strong>Reply publicly</strong><small>Let the customer know to check their DMs.</small></span><Switch checked={draft.publicReply.enabled} label="Enable public replies" onChange={enabled => update(current => ({ ...current, publicReply: { ...current.publicReply, enabled } }))} /></div>
+            <div className="builder-toggle-row"><span><strong>Reply publicly</strong><small>{draft.directMessage.enabled ? 'Posted after Instagram accepts your DM.' : 'Reply directly under the customer’s comment.'}</small></span><Switch checked={draft.publicReply.enabled} label="Enable public replies" onChange={enabled => update(current => ({
+              ...current, publicReply: { ...current.publicReply, enabled, replies: current.publicReply.replies.length ? current.publicReply.replies : [''] },
+            }))} /></div>
             {draft.publicReply.enabled && <div className="builder-nested">
-              <div className="builder-segmented"><button type="button" aria-pressed={draft.publicReply.mode === 'manual'} onClick={() => update(current => ({ ...current, publicReply: { ...current.publicReply, mode: 'manual' } }))}>Manual reply</button><button type="button" aria-pressed={draft.publicReply.mode === 'ai'} onClick={() => update(current => ({ ...current, publicReply: { ...current.publicReply, mode: 'ai' } }))}>AI reply</button></div>
+              <div className="builder-segmented"><button type="button" aria-pressed={draft.publicReply.mode === 'manual'} onClick={() => update(current => ({ ...current, publicReply: { ...current.publicReply, mode: 'manual' } }))}>Manual reply</button><button type="button" aria-pressed={draft.publicReply.mode === 'ai'} disabled>AI reply · Soon</button></div>
               {draft.publicReply.mode === 'manual' ? <div className="builder-reply-list">{draft.publicReply.replies.map((reply, index) => <label key={index}>Reply variation {index + 1}<span><textarea rows={2} value={reply} onChange={event => update(current => ({ ...current, publicReply: { ...current.publicReply, replies: current.publicReply.replies.map((item, position) => position === index ? event.target.value : item) } }))} /><button type="button" aria-label={`Remove reply ${index + 1}`} disabled={draft.publicReply.replies.length === 1} onClick={() => update(current => ({ ...current, publicReply: { ...current.publicReply, replies: current.publicReply.replies.filter((_, position) => position !== index) } }))}><Trash2 /></button></span></label>)}<button className="builder-add-link" type="button" onClick={() => update(current => ({ ...current, publicReply: { ...current.publicReply, replies: [...current.publicReply.replies, ''] } }))}><Plus />Add reply variation</button></div>
                 : <div className="builder-ai-fields"><label>Trusted business instructions<textarea rows={4} placeholder="Only use verified prices, availability, offers and policies from our business knowledge." value={draft.publicReply.instructions} onChange={event => update(current => ({ ...current, publicReply: { ...current.publicReply, instructions: event.target.value } }))} /></label><label>Tone<select value={draft.publicReply.tone} onChange={event => update(current => ({ ...current, publicReply: { ...current.publicReply, tone: event.target.value as AutomationDraft['publicReply']['tone'] } }))}><option value="friendly">Friendly</option><option value="concise">Concise</option><option value="professional">Professional</option></select></label><label>Example responses (optional)<textarea rows={3} value={draft.publicReply.examples} onChange={event => update(current => ({ ...current, publicReply: { ...current.publicReply, examples: event.target.value } }))} /></label><p><CircleAlert />Narrial will not invent prices, availability, offers or policies.</p></div>}
             </div>}
@@ -400,15 +425,17 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
         </section>
 
         <section className="builder-section" aria-labelledby="builder-message-title">
-          <header><span aria-hidden="true">2</span><div><h2 id="builder-message-title">Direct message</h2>{!isStory && <p>Continue the conversation privately after the trigger matches.</p>}</div></header>
-          <BuilderCard icon={<Send />} title="Message" summary="Plain text" open={openCards.has('message')} onToggle={() => toggleCard('message')} invalid={publishIssues.some(issue => issue.includes('direct message'))}>
+          <header><span aria-hidden="true">2</span><div><h2 id="builder-message-title">Direct message</h2>{!isStory && <p>Send one private message when a comment matches.</p>}</div>
+            {!isStory && <Switch checked={draft.directMessage.enabled} label="Send direct message" onChange={enabled => update(current => toggleDirectMessage(current, enabled))} />}
+          </header>
+          {draft.directMessage.enabled && <BuilderCard icon={<Send />} title="Message" summary="Plain text" open={openCards.has('message')} onToggle={() => toggleCard('message')} invalid={publishIssues.some(issue => issue.includes('direct message'))}>
             <label className="builder-message-editor">Message<textarea rows={5} maxLength={1000} value={draft.directMessage.text} onChange={event => update(current => ({ ...current, directMessage: { ...current.directMessage, text: event.target.value } }))} /><small>{draft.directMessage.text.length} / 1,000 · Personalization variables are not supported by the current integration.</small></label>
-            <div className="builder-message-actions"><button type="button" onClick={() => update(current => ({ ...current, directMessage: { ...current.directMessage, buttons: [...current.directMessage.buttons, { id: crypto.randomUUID(), label: 'View details', url: '' }] } }))}><Link2 />Add button</button></div>
+            <div className="builder-message-actions"><button type="button" onClick={() => update(current => ({ ...current, directMessage: { ...current.directMessage, buttons: [...current.directMessage.buttons, { id: crypto.randomUUID(), label: 'View details', url: '' }] } }))}><Link2 />{isStory ? 'Add button' : 'Add website link'}</button></div>
             {draft.directMessage.buttons.map(button => <div className="builder-button-editor" key={button.id}><input aria-label="Button label" value={button.label} maxLength={20} onChange={event => update(current => ({ ...current, directMessage: { ...current.directMessage, buttons: current.directMessage.buttons.map(item => item.id === button.id ? { ...item, label: event.target.value } : item) } }))} /><input aria-label="Button URL" type="url" placeholder="https://" value={button.url} onChange={event => update(current => ({ ...current, directMessage: { ...current.directMessage, buttons: current.directMessage.buttons.map(item => item.id === button.id ? { ...item, url: event.target.value } : item) } }))} /><button type="button" aria-label="Remove button" onClick={() => update(current => ({ ...current, directMessage: { ...current.directMessage, buttons: current.directMessage.buttons.filter(item => item.id !== button.id) } }))}><Trash2 /></button></div>)}
             {isStory && <div className="builder-message-actions">
               <button type="button" aria-expanded={addingQuickReply} onClick={() => setAddingQuickReply(open => !open)}><Plus />Add quick reply</button>
             </div>}
-            {(!isStory || addingQuickReply) && <div className="builder-quick-editor">
+            {isStory && addingQuickReply && <div className="builder-quick-editor">
               <input ref={quickReplyField} aria-label="Quick reply label" value={quickReplyInput} maxLength={20} placeholder="Quick reply label"
                 onChange={event => setQuickReplyInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addQuickReply() } }} />
               <button type="button" disabled={isStory && (!quickReplyInput.trim() || draft.directMessage.quickReplies.some(reply => reply.toLowerCase() === quickReplyInput.trim().toLowerCase()))}
@@ -432,12 +459,12 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
                   quickReplyActions: { ...current.directMessage.quickReplyActions, [`reply:${reply}`]: event.target.value },
                 } }))} />
             </label>)}
-          </BuilderCard>
+          </BuilderCard>}
           {draft.steps.map((step, index) => <section className="builder-step-card" key={step.id}><span>{index + 2}</span><label>Follow-up message<textarea rows={3} value={step.text} onChange={event => update(current => ({ ...current, steps: current.steps.map(item => item.id === step.id ? { ...item, text: event.target.value } : item) }))} /></label><div><button type="button" aria-label="Move step up" disabled={index === 0} onClick={() => update(current => { const steps = [...current.steps]; [steps[index - 1], steps[index]] = [steps[index], steps[index - 1]]; return { ...current, steps } })}><ArrowUp /></button><button type="button" aria-label="Move step down" disabled={index === draft.steps.length - 1} onClick={() => update(current => { const steps = [...current.steps]; [steps[index], steps[index + 1]] = [steps[index + 1], steps[index]]; return { ...current, steps } })}><ArrowDown /></button><button type="button" aria-label="Remove step" onClick={() => update(current => ({ ...current, steps: current.steps.filter(item => item.id !== step.id) }))}><Trash2 /></button></div></section>)}
           {isStory ? <details className="builder-step-menu" ref={stepsMenu}>
             <summary className="builder-add-step"><Plus />Add step</summary>
             <div><button type="button" onClick={addStep}>Add a draft message step</button><small>Preview only</small></div>
-          </details> : <button className="builder-add-step" type="button" onClick={addStep}><Plus />Add message step</button>}
+          </details> : null}
         </section>
       </div>
       <InstagramPreview tab={previewTab} setTab={setPreviewTab} draft={draft} media={selectedMedia} story={selectedStory}

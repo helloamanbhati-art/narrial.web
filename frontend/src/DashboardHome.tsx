@@ -79,7 +79,7 @@ export function DashboardHome({ workspace, summary, range, onRangeChange, onPage
           {latest ? <button className="dash-automation-row" type="button" onClick={() => onPageChange('automations')}>
             <span className="dash-table-labels"><b>Automation</b><b>Hits</b><b>Click rate</b><b>Clicks</b></span>
             <span className="dash-automation-data">
-              <span className="dash-automation-name"><img src="/instagram-logo.png" alt="" /><span><strong>{latest.name}</strong><small>Incoming Messages · {automationStatus[latest.status]}</small></span></span>
+              <span className="dash-automation-name"><img src="/instagram-logo.png" alt="" /><span><strong>{latest.name}</strong><small>{latest.type === 'COMMENT_TO_DM' ? 'Post & Reel Comments' : 'Incoming Messages'} · {automationStatus[latest.status]}</small></span></span>
               <b>{latest.hits.toLocaleString()}</b><span className="dash-click-rate">{clickRate}</span><b>{latest.clicks.toLocaleString()}</b><ChevronRight />
             </span>
           </button> : <p className="dash-updated">No published automations yet.</p>}

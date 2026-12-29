@@ -7,6 +7,8 @@ type Publication = SendingAccount & {
   name: string
   account: string
   trigger: PublishedAutomation['trigger']
+  trigger_type: PublishedAutomation['type']
+  media_id: string | null
   status: 'PUBLISHED' | 'PAUSED'
   published_at: Date
   buckets: Record<string, number> | null
@@ -37,12 +39,13 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
       from sales_inquiries i join reply_actions r on (r.workspace_id,r.inquiry_id)=(i.workspace_id,i.id)
       left join sales_tracked_links l on (l.workspace_id,l.action_id)=(r.workspace_id,r.id)
       left join sales_link_opens o on o.link_id=l.id and ($2 is null or o.opened_at >= $2)
-      where i.workspace_id=$1 and i.decision->>'reason_code'='PUBLISHED_CHAT_AUTOMATION'
+      where i.workspace_id=$1 and i.decision->>'reason_code' in ('PUBLISHED_CHAT_AUTOMATION','PUBLISHED_COMMENT_AUTOMATION')
         and r.state='SENT' and r.actor_clerk_user_id is null
       group by i.decision->>'automation_id'
     )
     select a.id,a.status,a.published_at,a.published_config->>'name' as name,
-      a.published_config->>'accountId' as account,a.published_config->'trigger' as trigger,
+      a.published_config->>'accountId' as account,a.trigger_type,a.published_config->>'selectedMediaId' as media_id,
+      case when a.trigger_type='COMMENT_TO_DM' then a.trigger_config else a.published_config->'trigger' end as trigger,
       c.external_account_id,c.state,c.granted_scopes,c.expires_at,k.connection_id is not null as credentials,
       activity.buckets,coalesce(activity.hits,0) as hits,coalesce(sends.replies,0) as replies,
       coalesce(sends.clicks,0) as clicks,coalesce(sends.tracked,0) as tracked,coalesce(sends.clicked,0) as clicked
@@ -50,12 +53,13 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
     left join instagram_connection_credentials k on k.connection_id=c.id
     left join activity on activity.automation_id=a.id
     left join sends on sends.automation_id=a.id::text
-    where a.workspace_id=$1 and a.channel='INSTAGRAM' and a.trigger_type='INCOMING_MESSAGE'
+    where a.workspace_id=$1 and a.channel='INSTAGRAM'
       and a.status in ('PUBLISHED','PAUSED') and a.published_version>0 and a.published_at is not null
-      and a.published_config is not null and a.published_config->'steps'->0 is not null
+      and a.published_config is not null and ((a.trigger_type='INCOMING_MESSAGE' and a.published_config->'steps'->0 is not null)
+        or (a.trigger_type='COMMENT_TO_DM' and a.published_config->>'type'='COMMENT_TO_DM'))
     order by a.published_at desc,a.id`, [workspace, cutoff])
   return rows.map(row => ({
-    id: row.id, name: row.name, trigger: row.trigger, publishedAt: row.published_at.toISOString(),
+    id: row.id, type: row.trigger_type, mediaId: row.media_id, name: row.name, trigger: row.trigger, publishedAt: row.published_at.toISOString(),
     status: row.status === 'PAUSED' ? 'paused' : canSend(row, row.account, accounts) ? 'live' : 'blocked',
     hits: row.hits, replies: row.replies, clicks: row.clicks,
     clickRate: row.tracked ? 100 * row.clicked / row.tracked : null,

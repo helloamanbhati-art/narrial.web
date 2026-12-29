@@ -116,23 +116,40 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   }
   const posts: [string, { recipient: { id?: string; comment_id?: string }; message: { text: string } }][] = []
   let failSend = false
+  let failSubscription = false
+  let commentMedia = media
+  const publicReplies: { path: string; message: string }[] = []
   let commentText = 'Price?'
   let commentTime = new Date(Date.now() - 60_000).toISOString()
   const fetchMeta = vi.fn<typeof fetch>(async (url, init) => {
     expect(init?.headers).toMatchObject({ Authorization: 'Bearer test-token' })
     const path = new URL(String(url)).pathname
+    if (path.endsWith('/subscribed_apps')) {
+      expect(path).toMatch(new RegExp(account + '/subscribed_apps$'))
+      expect(init?.method).toBe('POST')
+      expect(String(init?.body)).toContain('subscribed_fields=comments%2Cmessages')
+      return Response.json({ success: !failSubscription })
+    }
+    if (path.endsWith('/replies')) {
+      expect(init?.method).toBe('POST')
+      publicReplies.push({ path, message: JSON.parse(String(init?.body)).message })
+      return Response.json({ id: '1990000000000000' + publicReplies.length })
+    }
+    if (new URL(String(url)).searchParams.get('fields')?.includes('owner')) {
+      return Response.json({ id: media, owner: { id: account }, media_product_type: 'REELS' })
+    }
     if (path.endsWith('/messages')) {
       posts.push([path, JSON.parse(String(init?.body))])
       if (failSend) throw new Error('timeout after sending')
       return Response.json({ recipient_id: customer, message_id: `sent-${posts.length}` })
     }
-    return Response.json({ id: path.split('/').at(-1), media: { id: media }, from: { id: customer }, timestamp: commentTime, text: commentText })
+    return Response.json({ id: path.split('/').at(-1), media: { id: commentMedia }, from: { id: customer }, timestamp: commentTime, text: commentText })
   })
   const meta = createMetaClient(config, fetchMeta)
   const trackingOrigin = new URL(config.redirectUri).origin
   const delivery = { db, meta, encryptionKey: config.tokenEncryptionKey, accounts: new Set([account]), trackingOrigin }
   const routes = createSalesRoutes({ ...delivery, authorizer, identityResolver, connections, aiConfigured: true,
-    meta: { getActiveStories: vi.fn(), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
+    meta: { prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: vi.fn(), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
       mediaType: 'VIDEO', permalink: 'https://www.instagram.com/reel/example/', publishedAt: commentTime }] }) } })
   const server = createApiServer({ identityResolver, instagramAuthorization: { authorize: vi.fn() },
     sales: routes, salesLinks: db, instagramWebhook: { db, config } })
@@ -156,7 +173,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     const start = Date.now() - 60_000
     const comment = (id = '17900000000000001', accountId = account, instant = start) => ({ object: 'instagram', entry: [{
       id: accountId, time: Math.floor(instant / 1000), changes: [{ field: 'comments', value: {
-        comment_id: id, from: { id: customer, username: 'test-customer' }, text: commentText, media: { id: media, media_product_type: 'REELS' },
+        comment_id: id, from: { id: customer, username: 'test-customer' }, text: commentText, media: { id: commentMedia, media_product_type: 'REELS' },
       } }] }] })
     const dm = (id: string, text: string, timestamp: number, recipient = account) => ({ object: 'instagram', entry: [{ id: account,
       messaging: [{ sender: { id: customer }, recipient: { id: recipient }, timestamp, message: { mid: id, text } }] }] })
@@ -347,8 +364,78 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
       { id: second.id, hits: 0, replies: 0, clicks: 0, clickRate: null },
       { id: chat.id, hits: 2, replies: 2, clicks: 2, clickRate: 100 },
     ] })
+    await json(await api('automation', { enabled: false }))
+    const specific = { type: 'COMMENT_TO_DM', id: '34000000-0000-4000-8000-000000000001', version: 0, accountId: account,
+      name: 'Reel details', mediaSelectionMode: 'specific', selectedMediaId: media, keywordMode: 'keywords', keywords: ['price'], keywordMatch: 'exact',
+      publicReply: { enabled: true, mode: 'manual', replies: ['Check your DMs'] },
+      directMessage: { enabled: true, text: 'See our store', buttons: [{ id: 'a', label: 'Shop', url: purchase }] },
+      delay: { enabled: false, duration: 5, unit: 'seconds' } }
+    const publish = 'comment-automations/publish'
+    expect((await api(publish, { ...specific, selectedMediaId: '99999' })).status).toBe(409)
+    failSubscription = true
+    expect((await api(publish, specific)).status).toBe(502)
+    expect(await list()).toHaveLength(2)
+    failSubscription = false
+    await json(await api(publish, specific))
+    expect((await api(publish, specific)).status).toBe(409)
+    expect(await json(await api(`comment-automations/${specific.id}`))).toMatchObject({ version: 1, name: specific.name, selectedMediaId: media })
+    expect((await api(`comment-automations/${specific.id}`, undefined, other, 'other')).status).toBe(404)
+    const notify = (id: string) => webhook(comment(id, account, Date.now())).then(json)
+    commentText = 'Priceless'
+    await notify('101')
+    commentText = 'PRICE?'
+    commentMedia = '18000000000000002'
+    await notify('102')
+    expect(await deliverSalesReply(delivery)).toBe(false)
+    const all = { ...specific, id: '34000000-0000-4000-8000-000000000002', mediaSelectionMode: 'any',
+      name: 'All comments', keywordMode: 'any', publicReply: { ...specific.publicReply, replies: ['Thanks!'] },
+      directMessage: { enabled: false } }
+    await json(await api(publish, all))
+    commentMedia = media
+    const beforeComments = posts.length
+    await notify('103')
+    await notify('103')
+    await deliverSalesReply(delivery)
+    expect(posts.at(-1)?.[1]).toMatchObject({ recipient: { comment_id: '103' }, message: { text: expect.stringContaining('Shop: https://') } })
+    expect(publicReplies).toHaveLength(0)
+    await deliverSalesReply(delivery)
+    expect(publicReplies).toEqual([{ path: expect.stringMatching(/\/103\/replies$/), message: 'Check your DMs' }])
+    const inbox = await json<{messages: {deliveries: {delivery_type: string; delivery: string}[]}[]}>(await api(`conversations/${thread.id}`))
+    expect(inbox.messages.filter(item => item.deliveries.length === 2)).toMatchObject([{ deliveries: [
+      { delivery_type: 'PRIVATE_REPLY', delivery: 'SENT' }, { delivery_type: 'PUBLIC_REPLY', delivery: 'SENT' },
+    ] }])
+    expect(await deliverSalesReply(delivery)).toBe(false)
+    commentMedia = '18000000000000002'
+    commentText = 'Something else'
+    const milliseconds = comment('104')
+    milliseconds.entry[0].time = Date.now()
+    await json(await webhook(milliseconds))
+    await deliverSalesReply(delivery)
+    expect(publicReplies[1]).toMatchObject({ path: expect.stringMatching(/\/104\/replies$/), message: 'Thanks!' })
+    expect(posts).toHaveLength(beforeComments + 1)
+    expect(await json(await api('automations'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: all.id, type: 'COMMENT_TO_DM', mediaId: null, hits: 1, replies: 1 }),
+      expect.objectContaining({ id: specific.id, mediaId: media, hits: 1, replies: 2 }),
+    ]))
+    commentMedia = media
+    commentText = 'Price?'
+    failSend = true
+    await notify('106')
+    await deliverSalesReply(delivery)
+    failSend = false
+    expect(posts.at(-1)?.[1].recipient.comment_id).toBe('106')
+    expect(await deliverSalesReply(delivery)).toBe(false)
+    expect(publicReplies).toHaveLength(2)
+    commentText = 'Another comment'
+    await notify('107')
+    await json(await api(publish, { ...all, version: 1, delay: { enabled: true, duration: 10, unit: 'minutes' } }))
+    await notify('105')
+    expect(await deliverSalesReply(delivery)).toBe(false)
+    await json(await api(`comment-automations/${all.id}/pause`, {}))
+    await json(await api(`comment-automations/${all.id}/resume`, {}))
+    expect((await pg.query("select state from reply_actions where type='PUBLIC_REPLY' and state='CANCELLED'")).rows).toHaveLength(2)
     await pg.query("update channel_connections set expires_at=now()-interval '1 day' where id=$1", [connection])
-    expect(await list()).toMatchObject([{ status: 'blocked' }, { status: 'blocked' }])
+    expect(await list()).toMatchObject(Array(4).fill({ status: 'blocked' }))
     await json(await api(`chat-automations/${chat.id}/pause`, {}))
     expect((await api(`chat-automations/${chat.id}/resume`, {})).status).toBe(409)
   } finally {

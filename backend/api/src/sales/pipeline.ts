@@ -6,6 +6,7 @@ import { transaction, uuid, type Database, type Db } from './db.js'
 import { generateDecision, type SalesModel } from './model.js'
 import { salesPromptVersion } from './instructions.js'
 import { salesUrls, trackReplyLinks } from './tracked-links.js'
+import { checkCommentSend, queueCommentAction } from '../automations/comment-execution.js'
 import { parseChatAutomationConfig, salesScopes } from '../automations/chat-automations.js'
 
 type MetaDelivery = Pick<ReturnType<typeof createMetaClient>, 'getSalesComment' | 'sendSalesMessage'>
@@ -56,7 +57,7 @@ export async function processSalesInquiry(db: Database, model?: SalesModel): Pro
     const { rows: [settings] } = await client.query<{is_automation_enabled: boolean}>(`select is_automation_enabled from workspaces where id=$1 for no key update`, [workspace])
     const { rows: [conversation] } = await client.query<Conversation>(`select * from sales_conversations where workspace_id=$1 and id=$2 for update`, [workspace, event.conversation_id])
     const previous = await client.query<{body: string; kind: string; reply: string | null}>(`select i.body,i.kind,a.final_text as reply
-      from sales_inquiries i left join reply_actions a on (a.workspace_id,a.inquiry_id)=(i.workspace_id,i.id) and a.state='SENT'
+      from sales_inquiries i left join reply_actions a on (a.workspace_id,a.inquiry_id)=(i.workspace_id,i.id) and a.state='SENT' and a.type<>'PUBLIC_REPLY'
       where i.workspace_id=$1 and i.conversation_id=$2 and i.occurred_at<$3 order by i.occurred_at desc limit 5`, [workspace, conversation.id, event.occurred_at])
     const count = await client.query<{ calls: number; tokens: number }>(`select coalesce(sum(ai_calls),0)::int as calls,
       coalesce(sum(ai_tokens),0)::int as tokens from sales_inquiries where workspace_id=$1 and created_at>now()-interval '1 day'`, [workspace])
@@ -94,10 +95,10 @@ export async function processSalesInquiry(db: Database, model?: SalesModel): Pro
 export async function queueSalesReply(db: Db, event: Pick<Inquiry, 'id' | 'workspace_id' | 'kind'>, text: string, actor?: string) {
   await db.query(`insert into reply_actions (workspace_id,inquiry_id,type,final_text,idempotency_key,actor_clerk_user_id,approved_at)
     values ($1,$2::uuid,$3,$4,$2::uuid::text,$5,case when $5::text is not null then now() end)
-    on conflict (inquiry_id) do nothing`, [event.workspace_id, event.id, event.kind === 'COMMENT' ? 'PRIVATE_REPLY' : 'DM_REPLY', text, actor ?? null])
+    on conflict (inquiry_id,type) do nothing`, [event.workspace_id, event.id, event.kind === 'COMMENT' ? 'PRIVATE_REPLY' : 'DM_REPLY', text, actor ?? null])
 }
 
-type Claim = { id: string; workspace_id: string; inquiry_id: string; final_text: string; attempts: number; actor_clerk_user_id: string | null }
+type Claim = { id: string; workspace_id: string; inquiry_id: string; type: string; final_text: string; attempts: number; actor_clerk_user_id: string | null }
 type Connection = { external_account_id: string; state: string; granted_scopes: string[]; expires_at: Date | null;
   encrypted_access_token: string; initialization_vector: string; authentication_tag: string; encryption_key_version: number }
 
@@ -165,7 +166,7 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
   const { rows: [claim] } = await db.query<Claim>(`update reply_actions a set state='CLAIMED',attempts=a.attempts+1,claimed_at=now(),updated_at=now()
     where a.id=(select id from reply_actions where inquiry_id is not null and state in ('PENDING','RETRYABLE_FAILURE')
       and (next_attempt_at is null or next_attempt_at<=now()) order by created_at limit 1 for update skip locked)
-    returning id,workspace_id,inquiry_id,final_text,attempts,actor_clerk_user_id`)
+    returning id,workspace_id,inquiry_id,type,final_text,attempts,actor_clerk_user_id`)
   if (!claim) return false
 
   await transaction(db, async client => {
@@ -185,14 +186,20 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
     const fail = (code: string): SalesSendResult => ({ status: 'PERMANENT_FAILURE', code })
     let outcome: SalesSendResult
     const chatReply = event.decision?.reason_code === 'PUBLISHED_CHAT_AUTOMATION'
+    const commentReply = event.decision?.reason_code === 'PUBLISHED_COMMENT_AUTOMATION'
+    let nextPublicReply: string | null = null
     const manual = Boolean(claim.actor_clerk_user_id)
     const business = (await knowledge(client, claim.workspace_id)).business
     if (!current || !connection || current.account_id !== connection.external_account_id || connection.state !== 'ACTIVE' ||
       (connection.expires_at && +connection.expires_at <= Date.now()) || !salesScopes.every(scope => connection.granted_scopes.includes(scope))) outcome = fail('CONNECTION_NOT_READY')
-    else if (!options.accounts.has(current.account_id) || current.paused || (!chatReply && !manual && (!workspace.is_automation_enabled || business.approvalRequired))) outcome = fail('SENDING_PAUSED')
-    else if (event.state !== 'READY' || +new Date(event.occurred_at) < +new Date(current.last_inbound_at)) outcome = fail('SUPERSEDED_EVENT')
+    else if (!options.accounts.has(current.account_id) || current.paused || (!chatReply && !commentReply && !manual && (!workspace.is_automation_enabled || business.approvalRequired))) outcome = fail('SENDING_PAUSED')
+    else if (event.state !== 'READY' || (!commentReply && +new Date(event.occurred_at) < +new Date(current.last_inbound_at))) outcome = fail('SUPERSEDED_EVENT')
     else {
-      const rejection = chatReply ? await checkPublishedChatReply(client, event, claim, current)
+      const verified = commentReply ? await checkCommentSend(client, event, current, claim) : null
+      nextPublicReply = verified?.next ?? null
+      const rejection = commentReply ? verified ? null : 'COMMENT_AUTOMATION_INACTIVE'
+        : claim.type === 'PUBLIC_REPLY' ? 'INVALID_PUBLIC_REPLY'
+        : chatReply ? await checkPublishedChatReply(client, event, claim, current)
         : await trustedReply(client, event, claim, current) ? null : 'REPLY_FACTS_CHANGED'
       const quota = await client.query<{count: number}>(`select count(*)::int as count from reply_actions
         where workspace_id=$1 and inquiry_id is not null and claimed_at>now()-interval '1 hour' and state in ('CLAIMED','SENT','UNKNOWN')
@@ -206,7 +213,7 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
             ciphertext: connection.encrypted_access_token, initializationVector: connection.initialization_vector,
             authenticationTag: connection.authentication_tag, keyVersion: 1 }, options.encryptionKey)
         } catch { /* Missing or unreadable credentials are surfaced in the inbox. */ }
-        outcome = token ? await sendEligible(meta, current, event, token,
+        outcome = token ? await sendEligible(meta, current, event, token, claim.type === 'PUBLIC_REPLY' ? claim.final_text : null,
           () => trackReplyLinks(client, event.workspace_id, claim.id, claim.final_text, options.trackingOrigin)) : fail('META_REAUTH_REQUIRED')
       }
     }
@@ -216,6 +223,16 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
         then now()+make_interval(secs=>$6) end,updated_at=now() where workspace_id=$1 and id=$2`,
     [claim.workspace_id, claim.id, status, outcome.status === 'SENT' ? outcome.messageId : null,
       outcome.status === 'SENT' ? null : outcome.code, Math.min(300, 30 * 2 ** (claim.attempts - 1))])
+    if (status === 'SENT' && nextPublicReply) {
+      await queueCommentAction(client, event.workspace_id, event.id, 'PUBLIC_REPLY', nextPublicReply)
+      return
+    }
+    if (commentReply && status !== 'RETRYABLE_FAILURE') {
+      await client.query(`update automation_executions set status=$3,error_code=$4,completed_at=now(),updated_at=now()
+        where workspace_id=$1 and current_step_id=$2 and automation_id=$5 and status='RUNNING'`,
+      [event.workspace_id, event.id, status === 'SENT' ? 'COMPLETED' : 'FAILED',
+        outcome.status === 'SENT' ? null : outcome.code, event.decision?.automation_id])
+    }
     if (status !== 'RETRYABLE_FAILURE') await client.query(`update sales_inquiries set state=$3,updated_at=now() where workspace_id=$1 and id=$2`,
       [claim.workspace_id, event.id, status === 'SENT' ? 'SENT' : 'FAILED'])
     await client.query(`update sales_conversations set state=case when paused then state else $3 end,updated_at=now() where workspace_id=$1 and id=$2`,
@@ -225,22 +242,22 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
   return true
 }
 
-async function sendEligible(meta: MetaDelivery, current: Conversation & {customer: string}, event: Inquiry, token: string, prepareText: () => Promise<string>): Promise<SalesSendResult> {
+async function sendEligible(meta: MetaDelivery, current: Conversation & {customer: string}, event: Inquiry, token: string, publicText: string | null, prepareText: () => Promise<string>): Promise<SalesSendResult> {
   if (event.kind === 'DM' && Date.now() - +new Date(event.occurred_at) >= 24 * hour) {
     return { status: 'PERMANENT_FAILURE', code: 'DM_WINDOW_CLOSED' }
   }
   if (event.kind === 'COMMENT') {
     try {
       const comment = await meta.getSalesComment(event.provider_id, token)
-      if (comment.id !== event.provider_id || comment.media !== event.media_id || comment.author !== current.customer ||
+      if (comment.parent || comment.id !== event.provider_id || comment.media !== event.media_id || comment.author !== current.customer ||
         typeof comment.text !== 'string' || comment.text.trim().slice(0, 2500) !== event.body ||
         !comment.time || Date.now() - +new Date(comment.time) >= 7 * 24 * hour ||
         +new Date(comment.time) > Date.now() + 60_000) return { status: 'PERMANENT_FAILURE', code: 'COMMENT_INELIGIBLE' }
     } catch { return { status: 'PERMANENT_FAILURE', code: 'COMMENT_UNVERIFIABLE' } }
   }
-  const text = await prepareText()
+  const text = publicText ?? await prepareText()
   return meta.sendSalesMessage({ account: current.account_id, customer: current.customer,
-    recipient: event.kind === 'COMMENT' ? event.provider_id : current.customer, kind: event.kind, token, text })
+    recipient: event.kind === 'COMMENT' ? event.provider_id : current.customer, kind: publicText ? 'PUBLIC_REPLY' : event.kind, token, text })
 }
 
 export async function recoverSalesClaims(db: Db) {
@@ -249,6 +266,9 @@ export async function recoverSalesClaims(db: Db) {
     where id in (select id from reply_actions where inquiry_id is not null and state='CLAIMED'
       and claimed_at<now()-interval '2 minutes' for update skip locked)
     returning workspace_id,inquiry_id
+  ), failed_executions as (
+    update automation_executions x set status='FAILED',error_code='WORKER_INTERRUPTED',completed_at=now(),updated_at=now()
+    from expired e where x.workspace_id=e.workspace_id and x.current_step_id=e.inquiry_id::text and x.status='RUNNING'
   ), inquiries as (
     update sales_inquiries i set state='FAILED',updated_at=now() from expired e
     where (i.workspace_id,i.id)=(e.workspace_id,e.inquiry_id) returning i.workspace_id,i.conversation_id

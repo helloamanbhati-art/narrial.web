@@ -41,7 +41,7 @@ async function queueStep(db: Db, input: IncomingChat, automation: { id: string; 
   await db.query(`update sales_inquiries set state='READY',decision=$3::jsonb,updated_at=now() where workspace_id=$1 and id=$2`,
     [input.workspaceId, input.inquiryId, JSON.stringify(decision)])
   await db.query(`insert into reply_actions (workspace_id,inquiry_id,type,final_text,idempotency_key)
-    values ($1,$2,'DM_REPLY',$3,$4) on conflict (inquiry_id) do nothing`,
+    values ($1,$2,'DM_REPLY',$3,$4) on conflict (inquiry_id,type) do nothing`,
     [input.workspaceId, input.inquiryId, reply, `chat:${automation.id}:${automation.published_version}:${input.providerEventId}`])
   await db.query(`update webhook_receipts set processing_state='PROCESSED',processed_at=now() where workspace_id=$1 and id=$2`, [input.workspaceId, input.receiptId])
   const status = step.choices.length ? 'WAITING' : 'COMPLETED'
@@ -56,7 +56,7 @@ export async function executePublishedChatAutomation(db: Db, input: IncomingChat
   const { rows: [active] } = await db.query<{id: string; automation_id: string; current_step_id: string; published_version: number; published_config: unknown}>(
     `select e.id,e.automation_id,e.current_step_id,e.published_version,a.published_config from automation_executions e
      join automations a on (a.workspace_id,a.id)=(e.workspace_id,e.automation_id)
-     where e.workspace_id=$1 and e.conversation_id=$2 and e.status='WAITING' and a.status='PUBLISHED'
+     where e.workspace_id=$1 and e.conversation_id=$2 and e.status='WAITING' and a.status='PUBLISHED' and a.trigger_type='INCOMING_MESSAGE'
      and e.published_version=a.published_version and a.connection_id=$3
      order by e.started_at desc,e.id limit 1 for update of e`, [input.workspaceId, input.conversationId, input.connectionId])
   if (active) {

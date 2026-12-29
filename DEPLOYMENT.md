@@ -46,6 +46,7 @@ META_APP_SECRET=
 META_INSTAGRAM_REDIRECT_URI=https://api-dev.narrial.in/api/integrations/instagram/callback
 META_WEBHOOK_VERIFY_TOKEN=
 META_TOKEN_ENCRYPTION_KEY=
+NARRIAL_SALES_SEND_ACCOUNTS=
 NARRIAL_WEB_APP_URL=https://narrial.in
 ```
 
@@ -70,6 +71,15 @@ Run `npm run start:sales-worker` as a persistent background service (for example
 Set `NARRIAL_SALES_SEND_ACCOUNTS` on both services for approved sending accounts. An empty list disables provider sends. For model-assisted sales, configure `OPENAI_API_KEY` and `NARRIAL_SALES_OPENAI_MODEL` on the worker and set the model-readiness configuration on the API to match if it advertises model availability. Test `/api/webhooks/instagram` and a tracked-link route through the same public API origin.
 
 `npm run start:worker` checks the separate BullMQ foundation via `REDIS_URL`. Instagram sales jobs are persisted in PostgreSQL and consumed by `start:sales-worker`.
+
+### Enable Instagram comment replies
+
+1. Build the release with `npm run build`. Stop older API and sales worker processes for the migration. With the target `DATABASE_URL` set in the release environment, run `npm run db:migrate` once. Migration `0008_instagram_comment_replies` allows one private reply and one public reply per comment. Deploy the new API and sales worker together, then the frontend.
+2. Give both server processes the same Meta settings, database and encryption key. Set `NARRIAL_SALES_SEND_ACCOUNTS` to the approved numeric Instagram professional account IDs, separated by commas. Restart both services after changing the list. Keep `npm run start:sales-worker` running. Hosting the frontend and API alone leaves replies queued.
+3. In [Meta webhook setup](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup), configure the Instagram callback at `https://<public-api-host>/api/webhooks/instagram`, verify with the API's `META_WEBHOOK_VERIFY_TOKEN`, and subscribe the app to `comments` and `messages`. Use the same app as Unified Login. Connect Instagram with `instagram_basic`, `instagram_manage_comments`, and `instagram_manage_messages`. Publishing and resuming request the account subscription automatically.
+4. In Automations, create a comment rule for one post or Reel, choose a unique test keyword, review the public and private text, and publish. Use a different authorized tester account to leave a new top-level comment. Verify one hit in Automations and the separate delivery statuses in Inbox. Confirm the same keyword on another post does not trigger this rule. Edit the rule to cover all posts and Reels, republish, and test with a new comment.
+
+If the rule has no hits, check signed webhook delivery in Meta and the chosen account, post and keyword. If it has hits with no replies, check the delay, Inbox errors, worker logs, database and the worker's approved account list. Review unknown outcomes in Instagram before retrying manually.
 
 ## Deployment order
 

@@ -20,6 +20,9 @@ export type WorkspacePage = 'home' | 'automations' | 'automation-editor' | 'stor
 function isStoryEditorRoute() {
   return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('automation') === 'story-reply'
 }
+function isCommentEditorRoute() {
+  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('automation') === 'comment'
+}
 function isChatEditorRoute() {
   return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('automation') === 'chat'
 }
@@ -118,8 +121,8 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   getToken?: () => Promise<string | null>
 }) {
   const [range, setRange] = useState<Range>('7 days')
-  const [collapsed, setCollapsed] = useState(() => (isStoryEditorRoute() || isChatEditorRoute()) && window.matchMedia('(max-width: 820px)').matches)
-  const [page, setPage] = useState<WorkspacePage>(() => isStoryEditorRoute() ? 'story-editor' : isChatEditorRoute() ? 'chat-editor' : initialPage)
+  const [collapsed, setCollapsed] = useState(() => (isCommentEditorRoute() || isStoryEditorRoute() || isChatEditorRoute()) && window.matchMedia('(max-width: 820px)').matches)
+  const [page, setPage] = useState<WorkspacePage>(() => isCommentEditorRoute() ? 'automation-editor' : isStoryEditorRoute() ? 'story-editor' : isChatEditorRoute() ? 'chat-editor' : initialPage)
   const [showNewAutomation, setShowNewAutomation] = useState(false)
   const openNewAutomation = () => setShowNewAutomation(true)
   const closeNewAutomation = useCallback(() => setShowNewAutomation(false), [])
@@ -133,16 +136,17 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   const resumedInstagramIntent = useRef(false)
 
   const navigate = (target: WorkspacePage, editId?: string) => {
-    if ((target === 'story-editor') !== isStoryEditorRoute() || (target === 'chat-editor') !== isChatEditorRoute()) {
+    if ((target === 'automation-editor') !== isCommentEditorRoute() || (target === 'story-editor') !== isStoryEditorRoute() || (target === 'chat-editor') !== isChatEditorRoute()) {
       const url = new URL(window.location.href)
-      if (target === 'story-editor') url.searchParams.set('automation', 'story-reply')
+      if (target === 'automation-editor') url.searchParams.set('automation', 'comment')
+      else if (target === 'story-editor') url.searchParams.set('automation', 'story-reply')
       else if (target === 'chat-editor') url.searchParams.set('automation', 'chat')
       else url.searchParams.delete('automation')
-      if (target === 'chat-editor' && editId) url.searchParams.set('editId', editId)
+      if ((target === 'chat-editor' || target === 'automation-editor') && editId) url.searchParams.set('editId', editId)
       else url.searchParams.delete('editId')
       window.history.pushState(window.history.state, '', url)
     }
-    if ((target === 'story-editor' || target === 'chat-editor') && window.matchMedia('(max-width: 820px)').matches) setCollapsed(true)
+    if ((target === 'automation-editor' || target === 'story-editor' || target === 'chat-editor') && window.matchMedia('(max-width: 820px)').matches) setCollapsed(true)
     setPage(target)
   }
   const createAutomation = (type: AutomationOptionId) => {
@@ -152,7 +156,7 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   }
 
   useEffect(() => {
-    const restorePage = () => setPage(current => isStoryEditorRoute() ? 'story-editor' : isChatEditorRoute() ? 'chat-editor' : ['story-editor', 'chat-editor'].includes(current) ? 'automations' : current)
+    const restorePage = () => setPage(current => isCommentEditorRoute() ? 'automation-editor' : isStoryEditorRoute() ? 'story-editor' : isChatEditorRoute() ? 'chat-editor' : ['story-editor', 'chat-editor', 'automation-editor'].includes(current) ? 'automations' : current)
     window.addEventListener('popstate', restorePage)
     return () => window.removeEventListener('popstate', restorePage)
   }, [])
@@ -252,7 +256,7 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
       <button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>
       {page === 'settings' ? <SettingsScreen account={account} workspace={workspace} connection={connection}
         connectionState={connectionState} connectionError={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : workspace ? <>
-        <SalesWorkspace key={workspace.id} page={page} editId={isChatEditorRoute() ? new URLSearchParams(window.location.search).get('editId') ?? undefined : undefined} workspace={workspace} connection={connection} connectionLoading={connectionState === 'loading'} getToken={getToken} onPageChange={navigate} onNewAutomation={openNewAutomation} onCreateAutomation={createAutomation}
+        <SalesWorkspace key={workspace.id} page={page} editId={isChatEditorRoute() || isCommentEditorRoute() ? new URLSearchParams(window.location.search).get('editId') ?? undefined : undefined} workspace={workspace} connection={connection} connectionLoading={connectionState === 'loading'} getToken={getToken} onPageChange={navigate} onNewAutomation={openNewAutomation} onCreateAutomation={createAutomation}
           homeSetup={page === 'home' && (connection?.state !== 'ACTIVE' || connection.requiresReauthorization || error) ?
             <InstagramConnectionCard workspace={workspace} connection={connection} state={connectionState} error={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : undefined} />
       </> : page === 'inbox' ? <ContactsScreen /> : page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error}

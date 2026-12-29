@@ -1,0 +1,2 @@
+ALTER TABLE "reply_actions" DROP CONSTRAINT "reply_actions_inquiry_unique";--> statement-breakpoint
+ALTER TABLE "reply_actions" ADD CONSTRAINT "reply_actions_inquiry_type_unique" UNIQUE("inquiry_id","type");

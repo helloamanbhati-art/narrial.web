@@ -6,7 +6,11 @@ import { AutomationSelectionModal, type AutomationOptionId } from './AutomationS
 
 type AutomationStatus = PublishedAutomation['status']
 
-function triggerDescription({ trigger }: PublishedAutomation) {
+function triggerDescription({ type, mediaId, trigger }: PublishedAutomation) {
+  if (type === 'COMMENT_TO_DM') {
+    const scope = mediaId ? `Post or Reel ${mediaId}` : 'All posts and Reels'
+    return `${scope} · ${trigger.mode === 'any' ? 'Any comment' : `Comment ${trigger.mode === 'exact' ? 'matches' : 'contains'} “${trigger.keywords.join('”, “')}”`}`
+  }
   if (trigger.mode === 'any') return 'Any incoming message'
   const match = { exact: 'matches', contains: 'contains', starts_with: 'starts with' }
   return `Message ${match[trigger.mode]} “${trigger.keywords.join('”, “')}”`
@@ -58,7 +62,7 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
   error?: string
   onRetry?: () => void
   onToggle?: (item: PublishedAutomation) => void
-  onEdit?: (id: string) => void
+  onEdit?: (item: PublishedAutomation) => void
   onCreateAutomation?: (type: AutomationOptionId) => void
   saving?: boolean
   saveError?: string
@@ -113,7 +117,7 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
         {!loading && !error && visibleItems.map(item => <article className="automation-row" key={item.id}>
           <div className="automation-identity">
             <span className="automation-avatar"><img src="/instagram-logo.png" alt="" /></span>
-            <span><strong>{item.name}</strong><small title={triggerDescription(item)}>{triggerDescription(item)}</small></span>
+            <span><strong>{item.name}</strong><small title={triggerDescription(item)}>{triggerDescription(item)}{item.type === 'COMMENT_TO_DM' && ` · ${item.replies.toLocaleString()} ${item.replies === 1 ? 'reply' : 'replies'} sent`}</small></span>
           </div>
           <div className="automation-status-cell"><Status status={item.status} /><small>Published {new Date(item.publishedAt).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}</small></div>
           <strong className="automation-number"><span className="sr-only">Hits </span>{item.hits.toLocaleString()}</strong>
@@ -123,13 +127,13 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
           <div className="automation-row-actions">
             {onToggle && item.status === 'blocked' && <button type="button" className="automation-more" aria-label={`Pause ${item.name}`} disabled={saving} onClick={() => onToggle(item)}><Pause /></button>}
             {onToggle && item.status !== 'blocked' && <button className={`automation-switch${item.status === 'live' ? ' is-on' : ''}`} type="button" role="switch" aria-checked={item.status === 'live'} aria-label={`${item.status === 'paused' ? 'Resume' : 'Pause'} ${item.name}`} disabled={saving} onClick={() => onToggle(item)}><i /></button>}
-            {onEdit && <button className="automation-more" type="button" aria-label={`Edit ${item.name}`} disabled={saving} onClick={() => onEdit(item.id)}><Pencil /></button>}
+            {onEdit && <button className="automation-more" type="button" aria-label={`Edit ${item.name}`} disabled={saving} onClick={() => onEdit(item)}><Pencil /></button>}
           </div>
         </article>)}
         {!loading && !error && !visibleItems.length && <div className="automation-empty" role="status">
           <span><Zap /></span><strong>{items.length ? 'No matching automations' : 'No published automations yet'}</strong>
-          <p>{items.length ? 'Try another search or status filter.' : 'Incoming Messages automations appear here after you publish them.'}</p>
-          {items.length ? <button type="button" onClick={clearFilters}>Clear filters</button> : onCreateAutomation && <button type="button" onClick={() => onCreateAutomation('messages')}>Set up incoming messages</button>}
+          <p>{items.length ? 'Try another search or status filter.' : 'Your comment and message automations will appear here after you publish them.'}</p>
+          {items.length ? <button type="button" onClick={clearFilters}>Clear filters</button> : onCreateAutomation && <button type="button" onClick={() => onCreateAutomation('comments')}>Set up comment replies</button>}
         </div>}
       </section>
     </div>

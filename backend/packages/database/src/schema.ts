@@ -330,7 +330,7 @@ export const replyActions = pgTable('reply_actions', {
   unique('reply_actions_workspace_idempotency_unique').on(table.workspaceId, table.idempotencyKey),
   unique('reply_actions_workspace_id_unique').on(table.workspaceId, table.id),
   unique('reply_actions_provider_reply_unique').on(table.providerReplyId),
-  unique('reply_actions_inquiry_unique').on(table.inquiryId),
+  unique('reply_actions_inquiry_type_unique').on(table.inquiryId, table.type),
   foreignKey({ name: 'reply_actions_workspace_inquiry_fk', columns: [table.workspaceId, table.inquiryId], foreignColumns: [salesInquiries.workspaceId, salesInquiries.id] }).onDelete('cascade'),
   check('reply_actions_one_origin', sql`(inquiry_id is null and comment_id is not null and draft_id is not null) or (inquiry_id is not null and comment_id is null and draft_id is null)`),
   foreignKey({ name: 'reply_actions_workspace_draft_fk', columns: [table.workspaceId, table.draftId], foreignColumns: [replyDrafts.workspaceId, replyDrafts.id] }),
