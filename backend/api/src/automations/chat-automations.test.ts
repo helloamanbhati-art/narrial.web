@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseChatAutomationConfig, simulateChatAutomation } from './chat-automations.js'
+import { parseChatAutomationConfig, simulateChatAutomation, validateChatDelivery } from './chat-automations.js'
 
 const valid = {
   name: 'Welcome chat', accountId: '17841400000000001',
@@ -10,6 +10,15 @@ const valid = {
 }
 
 describe('chat automation server validation', () => {
+  it('keeps disconnected steps and links rejected by the worker out of publication', () => {
+    const config = parseChatAutomationConfig(valid)
+    expect(() => validateChatDelivery(config)).not.toThrow()
+    config.steps[0].choices = []
+    expect(() => validateChatDelivery(config)).toThrow('Connect every message')
+    config.steps[0].text = 'Visit https://example.org'
+    expect(() => validateChatDelivery(config)).toThrow('Open website')
+  })
+
   it('accepts a valid flow and rejects duplicate keywords and unsafe URLs', () => {
     expect(parseChatAutomationConfig(valid)).toMatchObject({ name: 'Welcome chat' })
     expect(() => parseChatAutomationConfig({ ...valid, trigger: { ...valid.trigger, keywords: ['Hi', 'hi'] } })).toThrow('duplicate')

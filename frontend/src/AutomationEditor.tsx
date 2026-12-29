@@ -310,7 +310,7 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
     setPublishIssues(issues)
     setPublishError(issues.length ? '' : isStory
       ? 'Story Reply delivery is unavailable in this integration. You can save and test the draft on this device.'
-      : 'Publishing this workflow is unavailable. The backend currently supports enabling the existing sales assistant.')
+      : 'Comment automation delivery is unavailable. You can save and test the draft on this device.')
     if (issues.length) setOpenCards(new Set(['media', 'trigger', 'reply', 'message']))
     else save()
   }

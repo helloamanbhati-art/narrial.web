@@ -1,32 +1,55 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ProductHome, filterAutomations } from './ProductHome'
+import { ProductHome } from './ProductHome'
+import { AutomationsScreen, filterAutomationList } from './AutomationsScreen'
+import type { PublishedAutomation } from '../../backend/packages/contracts/src/sales'
 import { AutomationSelectionModal, filterAutomationOptions } from './AutomationSelectionModal'
 import { AutomationEditor } from './AutomationEditor'
 
 describe('Narrial automations screen', () => {
-  it('renders the reference-style management toolbar and empty automation table', () => {
+  const item: PublishedAutomation = {
+    id: 'id1', name: 'Welcome flow', status: 'live', trigger: { mode: 'contains', keywords: ['hello'] },
+    publishedAt: '2026-12-25T12:00:00Z', hits: 8, replies: 10, clicks: 0, clickRate: null, dailyHits: [0, 0, 0, 0, 0, 2, 6],
+  }
+
+  it('distinguishes loading, failures and a successful empty response', () => {
     const markup = renderToStaticMarkup(<ProductHome initialPage="automations" />)
 
     expect(markup).toContain('<h1>Automations</h1>')
-    expect(markup).toContain('Search name, keyword or post')
-    expect(markup).toContain('New automation')
-    expect(markup).toContain('>Draft <span>0</span>')
+    expect(markup).toContain('Search name or keyword')
+    expect(markup).toContain('Loading automations')
+    expect(markup).not.toContain('>Draft')
     expect(markup).toContain('>Filter</button>')
-    expect(markup).toContain('Status · last modified')
-    expect(markup).toContain('No automations yet')
-    expect(markup).not.toContain('Untitled 04.12.26')
+    expect(markup).not.toContain('No published automations yet')
+    const empty = renderToStaticMarkup(<AutomationsScreen onCreateAutomation={() => {}} />)
+    expect(empty).toContain('No published automations yet')
+    expect(empty).toContain('New automation')
+    expect(empty).not.toContain('Instagram sales assistant')
+    const error = renderToStaticMarkup(<AutomationsScreen error="Offline" onRetry={() => {}} />)
+    expect(error).toContain('Try again')
+    expect(error).not.toContain('No published automations yet')
   })
 
   it('filters automations by status and searchable metadata', () => {
-    const automations = [
-      { id: 'a1', name: 'Welcome flow', keyword: 'hello', post: 'Winter launch', live: true },
-      { id: 'a2', name: 'Sizing helper', keyword: 'size', post: 'Sandal guide', live: false },
+    const automations: PublishedAutomation[] = [
+      item,
+      { ...item, id: 'a2', name: 'Sizing helper', trigger: { mode: 'exact', keywords: ['Sandal'] }, status: 'paused' },
     ]
 
-    expect(filterAutomations(automations, 'live', '')).toHaveLength(1)
-    expect(filterAutomations(automations, 'all', 'sandal')).toEqual([automations[1]])
-    expect(filterAutomations(automations, 'paused', 'hello')).toEqual([])
+    expect(filterAutomationList(automations, 'live', '')).toHaveLength(1)
+    expect(filterAutomationList(automations, 'all', 'sandal')).toEqual([automations[1]])
+    expect(filterAutomationList(automations, 'paused', 'hello')).toEqual([])
+  })
+
+  it('renders published names, recorded hits and no invented rate or trend', () => {
+    const markup = renderToStaticMarkup(<AutomationsScreen items={[item]} onToggle={() => {}} onEdit={() => {}} />)
+    expect(markup).toContain('Pause Welcome flow')
+    expect(markup).toContain('Edit Welcome flow')
+    expect(markup).toContain('Daily hits, oldest first: 0, 0, 0, 0, 0, 2, 6')
+    expect(markup).toContain('No tracked messages')
+    expect(markup).not.toContain('0.0%')
+    const idle = renderToStaticMarkup(<AutomationsScreen items={[{ ...item, hits: 0, dailyHits: Array(7).fill(0) }]} />)
+    expect(idle).not.toContain('automation-trend')
   })
 
   it('filters new automation options by category', () => {

@@ -6,7 +6,7 @@ import { transaction, uuid, type Database, type Db } from './db.js'
 import { generateDecision, type SalesModel } from './model.js'
 import { salesPromptVersion } from './instructions.js'
 import { salesUrls, trackReplyLinks } from './tracked-links.js'
-import { parseChatAutomationConfig } from '../automations/chat-automations.js'
+import { parseChatAutomationConfig, salesScopes } from '../automations/chat-automations.js'
 
 type MetaDelivery = Pick<ReturnType<typeof createMetaClient>, 'getSalesComment' | 'sendSalesMessage'>
 type Inquiry = { id: string; workspace_id: string; conversation_id: string; receipt_id: string; kind: 'COMMENT' | 'DM';
@@ -14,7 +14,6 @@ type Inquiry = { id: string; workspace_id: string; conversation_id: string; rece
   decision: (SalesDecision & { automation_id?: string; automation_version?: number }) | null }
 type Conversation = { id: string; account_id: string; connection_id: string; product_id: string | null; variant: SalesDecision['variant'];
   paused: boolean; state: string; last_inbound_at: Date }
-export const salesScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages']
 const hour = 3_600_000
 
 export function allowedAccounts(env: NodeJS.ProcessEnv) {

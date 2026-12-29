@@ -109,12 +109,16 @@ function ChatPreview({ draft, account, avatar }: { draft: ChatAutomationDraft; a
   </aside>
 }
 
-export function ChatAutomationEditor({ workspace, connection, api, onBack }: { workspace: Workspace; connection: InstagramConnection | null; api: SalesApi; onBack: () => void }) {
+export function ChatAutomationEditor({ workspace, connection, api, editId, onBack, onPublished }: {
+  workspace: Workspace; connection: InstagramConnection | null; api: SalesApi; editId?: string
+  onBack: () => void; onPublished: (name: string) => void
+}) {
   const connected = connection?.state === 'ACTIVE' && !connection.requiresReauthorization
   const accountId = connected ? connection.externalAccountId : null
   const initial = useMemo(() => createChatAutomationDraft(accountId), [accountId])
   const [history, dispatch] = useReducer(historyReducer, { past: [], present: initial, future: [] })
   const draft = history.present
+  const [publishing, setPublishing] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed'>('saved')
   const [error, setError] = useState('')
@@ -129,7 +133,9 @@ export function ChatAutomationEditor({ workspace, connection, api, onBack }: { w
   const didLoad = useRef(false)
   const nameInput = useRef<HTMLInputElement>(null)
   const issues = validateChatAutomation(draft)
-  if (connected && !connection?.grantedScopes.includes('instagram_manage_messages')) {
+  if (draft.accountId && accountId !== draft.accountId) {
+    issues.push({ field: 'accountId', message: 'Reconnect the Instagram account used for this draft.' })
+  } else if (connected && !connection?.grantedScopes.includes('instagram_manage_messages')) {
     issues.push({ field: 'accountId', message: 'Reconnect Instagram and grant messaging permission.' })
   }
   const update = useCallback((recipe: (value: ChatAutomationDraft) => ChatAutomationDraft) => dispatch({ type: 'replace', value: recipe(latest.current) }), [])
@@ -138,16 +144,19 @@ export function ChatAutomationEditor({ workspace, connection, api, onBack }: { w
 
   useEffect(() => {
     let live = true
-    void api.get<ChatAutomationDraft | null>('chat-automations/draft').then(saved => {
+    setLoading(true)
+    didLoad.current = false
+    void api.get<ChatAutomationDraft | null>(editId ? `chat-automations/${encodeURIComponent(editId)}` : 'chat-automations/draft').then(saved => {
       if (!live) return
+      if (editId && !saved) { setError('Automation not found.'); return }
       const value = saved ?? createChatAutomationDraft(accountId)
       persisted.current = saved ? draftSignature(saved) : ''
       dispatch({ type: 'reset', value })
       didLoad.current = true
-    }, cause => { if (live) { setError(cause instanceof Error ? cause.message : 'Could not load the draft.'); didLoad.current = true } })
+    }, cause => { if (live) { setError(cause instanceof Error ? cause.message : 'Could not load the draft.') } })
       .finally(() => live && setLoading(false))
     return () => { live = false }
-  }, [accountId, api])
+  }, [accountId, api, editId])
 
   const save = useCallback(async (value: ChatAutomationDraft) => {
     if (!connected || !value.accountId || saving.current || draftSignature(value) === persisted.current) { setSaveState('saved'); return }
@@ -189,11 +198,14 @@ export function ChatAutomationEditor({ workspace, connection, api, onBack }: { w
     return { ...value, steps }
   })
   const publish = async () => {
-    if (issues.length || !draft.id || saveState === 'saving') return
+    if (publishing || issues.length || !draft.id || saveState !== 'saved' || draftSignature(draft) !== persisted.current) return
+    setPublishing(true)
     try {
       const published = await api.post<ChatAutomationDraft>(`chat-automations/${draft.id}/publish`, { version: draft.version })
-      dispatch({ type: 'reset', value: published }); setSaveState('saved')
+      if (published.status !== 'PUBLISHED' || !published.publishedAt) throw new Error('Could not confirm publication.')
+      onPublished(published.name)
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not publish this automation.') }
+    finally { setPublishing(false) }
   }
   const changeStatus = async (action: 'pause' | 'resume') => {
     if (!draft.id) return
@@ -218,17 +230,19 @@ export function ChatAutomationEditor({ workspace, connection, api, onBack }: { w
   const avatar = connection?.profilePictureUrl || '/narrial-logo.png'
   if (loading) return <div className="chat-editor-loading" role="status"><i /><i /><span>Loading chat automation…</span></div>
 
-  return <div className={`chat-editor is-${mobileView}`}>
+  if (!didLoad.current) return <div className="chat-editor-alert" role="alert">{error}<button type="button" onClick={onBack}>Back to automations</button></div>
+
+  return <div className={`chat-editor is-${mobileView}`} inert={publishing} aria-busy={publishing}>
     <header className="chat-editor-header">
       <div className="chat-editor-title"><button type="button" aria-label="Back to automations" onClick={onBack}><ArrowLeft /></button><span>Automations <b>/</b> Chat <b>/</b></span>
         {editingName ? <input ref={nameInput} aria-label="Automation name" maxLength={80} value={draft.name} onChange={event => update(value => ({ ...value, name: event.target.value }))} onBlur={() => setEditingName(false)} onKeyDown={event => event.key === 'Enter' && setEditingName(false)} />
           : <button className="chat-editor-name" type="button" onClick={() => setEditingName(true)}>{draft.name || 'Untitled'}</button>}
-        <span className={`chat-status is-${draft.status.toLowerCase()}`}>{draft.status === 'PUBLISHED' ? 'Published' : draft.status === 'PAUSED' ? 'Paused' : 'Draft'}</span>
+        <span className={`chat-status is-${draft.status.toLowerCase()}`}>{draft.status === 'PUBLISHED' ? 'Published · Republish edits' : draft.status === 'PAUSED' ? 'Paused' : 'Draft'}</span>
       </div>
       <div className="chat-editor-actions"><span className={`chat-save is-${saveState}`} aria-live="polite">{saveState === 'saving' ? <LoaderCircle /> : saveState === 'failed' ? <CircleAlert /> : <Check />}{saveState === 'saving' ? 'Saving…' : saveState === 'failed' ? 'Unable to save' : 'All changes saved'}</span>
         <button type="button" aria-label="Undo" disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })}><Undo2 /></button><button type="button" aria-label="Redo" disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })}><Redo2 /></button>
         <button className="chat-test" type="button" onClick={() => setMobileView('preview')}><MonitorSmartphone />Test automation</button>
-        <button className="chat-publish" type="button" disabled={Boolean(issues.length) || !draft.id || saveState !== 'saved'} title={issues[0]?.message} onClick={() => void publish()}>Publish</button>
+        <button className="chat-publish" type="button" disabled={publishing || Boolean(issues.length) || !draft.id || saveState !== 'saved'} title={issues[0]?.message} onClick={() => void publish()}>{publishing ? 'Publishing…' : 'Publish'}</button>
         <div className="chat-more-wrap"><button type="button" aria-label="More automation actions" aria-expanded={moreMenu} onClick={() => setMoreMenu(value => !value)}><MoreHorizontal /></button>{moreMenu && <div className="chat-more-menu">
           {draft.status === 'PUBLISHED' && <button type="button" onClick={() => void changeStatus('pause')}>Pause automation</button>}
           {draft.status === 'PAUSED' && <button type="button" onClick={() => void changeStatus('resume')}>Resume automation</button>}

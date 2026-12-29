@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Bot, Clock3, Hash, Info, Link2, MapPinned, MessageCircle, MousePointerClick, Percent, UserPlus, UsersRound } from 'lucide-react'
-import type { DashboardSummary, MetricRange } from './DashboardHome'
+import { automationStatus, topAutomation, type DashboardSummary, type MetricRange } from './DashboardHome'
 
 const ranges: readonly [MetricRange, string][] = [['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']]
 
@@ -45,11 +45,14 @@ function Funnel({ summary }: { summary?: DashboardSummary }) {
 }
 
 function SupportingInsights({ summary }: { summary?: DashboardSummary }) {
+  const top = topAutomation(summary)
   return <>
     <section className="stats-section stats-automation"><div className="stats-section-title"><div><h2>Top automation</h2><p>Performance from the connected workspace</p></div></div>
       <div className="stats-table" role="table" aria-label="Top automation performance"><div className="stats-table-head" role="row"><span>Automation</span><span>Replies</span><span>Clicks</span><span>Click rate</span></div>
-        <div className="stats-table-row" role="row"><span><i><Bot /></i><b>{summary ? 'Instagram sales assistant' : 'No automation data'}</b><small>{summary?.readiness.enabled ? 'Live' : summary ? 'Paused' : 'Unavailable'}</small></span>
-          <strong>{number(summary?.handled)}</strong><strong>{number(summary?.linkOpens)}</strong><strong>{rate(summary?.clickRate)}</strong></div></div>
+        {top && <div className="stats-table-row" role="row"><span><i><Bot /></i><b>{top.name}</b><small>{automationStatus[top.status]}</small></span>
+          <strong>{number(top.replies)}</strong><strong>{number(top.clicks)}</strong><strong>{rate(top.clickRate)}</strong></div>}
+      </div>
+      {summary && !top && <p>No published automation sent a reply in this period.</p>}
     </section>
     <section className="stats-split stats-audience-row">
       <article className="stats-section stats-audience"><div className="stats-section-title"><div><h2>Where your audience is</h2><p>Location details for people who interact</p></div></div>

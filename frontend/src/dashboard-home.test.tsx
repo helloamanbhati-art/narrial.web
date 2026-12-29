@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { DashboardHome, type DashboardSummary } from './DashboardHome'
 
 const summary: DashboardSummary = {
+  automations: [{
+    id: 'a1', name: 'Shop hours', trigger: { mode: 'exact', keywords: ['hours'] }, status: 'live',
+    publishedAt: '2026-12-25T12:00:00Z', hits: 8, replies: 10, clicks: 5, clickRate: 83.333, dailyHits: [0, 0, 0, 0, 0, 2, 6],
+  }],
   handled: 18,
   links: 6,
   commentReplies: 14,
@@ -36,10 +40,14 @@ describe('data-backed dashboard home', () => {
     />)
 
     expect(html).toContain('1 automation is')
+    expect(html).toContain('Shop hours')
+    expect(html).toContain('10 successful replies')
+    expect(html).not.toContain('Instagram sales assistant')
     expect(html).toContain('aria-haspopup="dialog"')
     expect(html).toContain('42 <small>min</small>')
-    expect(html).toContain('4</strong><svg class="dash-sparkline"')
-    expect(html).toContain('14</strong><svg class="dash-sparkline"')
+    expect(html).toContain('DMs sent</small><strong>4</strong>')
+    expect(html).toContain('Comments replied</small><strong>14</strong>')
+    expect(html).not.toContain('dash-sparkline')
     expect(html).toContain('83.3%')
     expect(html).toContain('Not enough data')
     expect(html).not.toContain('2 PM')

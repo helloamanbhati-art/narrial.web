@@ -9,7 +9,8 @@ import { decryptAccessToken } from '../meta/token-encryption.js'
 import { catalog, inputText, knowledge, saveKnowledge, saveProduct } from './catalog.js'
 import { audit, igId, object, problem, transaction, uuid, type Database } from './db.js'
 import { decide } from './decision.js'
-import { loadSalesInput, queueSalesReply, salesScopes, validEditedReply } from './pipeline.js'
+import { loadSalesInput, queueSalesReply, validEditedReply } from './pipeline.js'
+import { publishedAutomations } from '../automations/published-automations.js'
 import { decodeJson, readBody } from './webhook.js'
 import {
   deleteChatAutomation,
@@ -17,6 +18,7 @@ import {
   getChatAutomation,
   latestDraft,
   publishChatAutomation,
+  salesScopes,
   saveChatAutomation,
   setChatAutomationStatus,
   simulateChatAutomation,
@@ -157,6 +159,10 @@ export function createSalesRoutes(options: {
         await authorize('POLICY_READ')
         return readiness(workspace)
       }
+      if (path === 'chat-automations') {
+        await authorize('METRICS_READ')
+        return publishedAutomations(db, workspace, options.accounts, metricCutoff(url.searchParams.get('range')).cutoff)
+      }
       if (path === 'chat-automations/draft') {
         await authorize('POLICY_READ')
         return latestDraft(db, workspace)
@@ -170,7 +176,7 @@ export function createSalesRoutes(options: {
         await authorize('METRICS_READ')
         const { range, cutoff } = metricCutoff(url.searchParams.get('range'))
         const { rows: [summary] } = await db.query<{
-          handled: number; links: number; commentReplies: number; directMessages: number; newContacts: number
+          handled: number; links: number; commentReplies: number; directMessages: number; newContacts: number; contactCount: number
           attention: number; missingKnowledge: number; aiCalls: number; aiTokens: number
           trackedMessages: number; clickedMessages: number; linkOpens: number; timeSavedMinutes: number
           pending: number; processing: number; failed: number; review: number
@@ -199,6 +205,7 @@ export function createSalesRoutes(options: {
           (select coalesce(sum(case a.type when 'PRIVATE_REPLY' then 2 when 'DM_REPLY' then 3 else 0 end),0)::int from reply_actions a
             where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null and a.actor_clerk_user_id is null
             and ($2::timestamptz is null or a.sent_at >= $2)) as "timeSavedMinutes",
+          (select count(*)::int from contacts where workspace_id=$1) as "contactCount",
           (select count(*)::int from contacts where workspace_id=$1
             and ($2::timestamptz is null or first_seen_at >= $2)) as "newContacts",
           (select count(*)::int from sales_conversations where workspace_id=$1 and state in ('MERCHANT_REVIEW_REQUIRED','DELIVERY_FAILED','HUMAN_HANDLING')) as attention,
@@ -215,6 +222,8 @@ export function createSalesRoutes(options: {
           (select count(*)::int from sales_inquiries where workspace_id=$1 and state='REVIEW') as review`, [workspace, cutoff])
         return {
           ...summary,
+          automations: url.searchParams.get('include') === 'automations'
+            ? await publishedAutomations(db, workspace, options.accounts, cutoff) : undefined,
           range,
           timeSavedFormula: '2 minutes per automated private reply to a comment + 3 minutes per automated direct message accepted by Meta',
           clickRate: summary.trackedMessages ? 100 * summary.clickedMessages / summary.trackedMessages : null,
@@ -257,10 +266,10 @@ export function createSalesRoutes(options: {
         saveChatAutomation(client, workspace, actor, body, chatUpdate[1]))
       const chatPublish = /^chat-automations\/([^/]+)\/publish$/.exec(path)
       if (chatPublish) return command('AUTOMATION_MANAGE', (client, body) =>
-        publishChatAutomation(client, workspace, chatPublish[1], object(body).version))
+        publishChatAutomation(client, workspace, chatPublish[1], object(body).version, options.accounts))
       const chatState = /^chat-automations\/([^/]+)\/(pause|resume)$/.exec(path)
       if (chatState) return command('AUTOMATION_MANAGE', (client) =>
-        setChatAutomationStatus(client, workspace, chatState[1], chatState[2] === 'pause' ? 'PAUSED' : 'PUBLISHED'))
+        setChatAutomationStatus(client, workspace, chatState[1], chatState[2] === 'pause' ? 'PAUSED' : 'PUBLISHED', options.accounts))
       const chatTest = /^chat-automations\/([^/]+)\/test$/.exec(path)
       if (chatTest) {
         await authorize('POLICY_READ')

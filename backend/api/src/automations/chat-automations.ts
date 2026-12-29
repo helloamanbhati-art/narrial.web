@@ -1,5 +1,23 @@
 import type { Db } from '../sales/db.js'
 import { object, problem, uuid } from '../sales/db.js'
+import { purchaseUrl } from '../sales/catalog.js'
+import { salesUrls } from '../sales/tracked-links.js'
+
+export const salesScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages']
+
+export type SendingAccount = {
+  external_account_id: string
+  state: string
+  granted_scopes: string[]
+  expires_at: Date | null
+  credentials: boolean
+}
+
+export function canSend(row: SendingAccount, account: string, accounts: ReadonlySet<string>) {
+  return row.external_account_id === account && row.state === 'ACTIVE' && row.credentials &&
+    (!row.expires_at || +row.expires_at > Date.now()) && salesScopes.every(scope => row.granted_scopes.includes(scope)) &&
+    accounts.has(account)
+}
 
 export type ChatTriggerMode = 'exact' | 'contains' | 'starts_with' | 'any'
 export type ChatChoice = { id: string; label: string; action: 'next_step' | 'website' | 'automation' | 'handoff'; target: string | null }
@@ -132,7 +150,8 @@ function stored(row: Record<string, unknown>): StoredChatAutomation {
 
 export async function latestDraft(db: Db, workspace: string) {
   const { rows } = await db.query(`select id,status,draft_config,version,created_at,updated_at,published_at from automations
-    where workspace_id=$1 and channel='INSTAGRAM' and trigger_type='INCOMING_MESSAGE' order by updated_at desc limit 1`, [workspace])
+    where workspace_id=$1 and channel='INSTAGRAM' and trigger_type='INCOMING_MESSAGE' and status='DRAFT'
+    order by updated_at desc limit 1`, [workspace])
   return rows[0] ? stored(rows[0]) : null
 }
 
@@ -159,7 +178,8 @@ export async function saveChatAutomation(db: Db, workspace: string, actor: strin
     const version = Number(value.version)
     if (!Number.isInteger(version) || version < 1) problem(422, 'INVALID_VERSION', 'Refresh the automation before saving.')
     const result = await db.query(`update automations set connection_id=$3,name=$4,draft_config=$5::jsonb,version=version+1,updated_at=now()
-      where workspace_id=$1 and id=$2 and version=$6 returning id,status,draft_config,version,created_at,updated_at,published_at`,
+      where workspace_id=$1 and id=$2 and version=$6 and trigger_type='INCOMING_MESSAGE'
+      and (published_config is null or connection_id=$3) returning id,status,draft_config,version,created_at,updated_at,published_at`,
     [workspace, id, connection, config.name, JSON.stringify(config), version])
     if (!result.rows[0]) problem(409, 'AUTOMATION_VERSION_CONFLICT', 'This automation changed elsewhere. Refresh before saving again.')
     return stored(result.rows[0])
@@ -171,25 +191,66 @@ export async function saveChatAutomation(db: Db, workspace: string, actor: strin
   return stored(result.rows[0])
 }
 
-export async function publishChatAutomation(db: Db, workspace: string, id: string, expectedVersion: unknown) {
-  if (!uuid.test(id)) problem(404, 'AUTOMATION_NOT_FOUND', 'Automation not found.')
-  const { rows: [ready] } = await db.query<{draft_config: unknown; state: string; granted_scopes: string[]; expires_at: Date | null}>(
-    `select a.draft_config,c.state,c.granted_scopes,c.expires_at from automations a join channel_connections c
-     on (c.workspace_id,c.id)=(a.workspace_id,a.connection_id) where a.workspace_id=$1 and a.id=$2 and a.version=$3 for update of a`,
-  [workspace, id, expectedVersion])
-  if (!ready) problem(409, 'AUTOMATION_VERSION_CONFLICT', 'Save the latest draft before publishing.')
-  parseChatAutomationConfig(ready.draft_config)
-  if (ready.state !== 'ACTIVE' || (ready.expires_at && +ready.expires_at <= Date.now()) || !ready.granted_scopes.includes('instagram_manage_messages')) {
-    problem(409, 'INSTAGRAM_CONNECTION_REQUIRED', 'Reconnect Instagram and grant messaging permission before publishing.')
+// Saving an unfinished flow is fine. Publishing it would leave unreachable
+// messages or links that the delivery worker would reject.
+export function validateChatDelivery(config: ChatAutomationConfig) {
+  const destinations = new Set<string>()
+  for (const step of config.steps) for (const choice of step.choices) {
+    if (choice.action === 'website' && choice.target) destinations.add(purchaseUrl(choice.target))
   }
+  const reachable = new Set([config.steps[0].id])
+  for (const id of reachable) {
+    const step = config.steps.find(item => item.id === id)!
+    const labels = new Set<string>()
+    for (const choice of step.choices) {
+      const label = choice.label.toLocaleLowerCase()
+      if (labels.has(label)) problem(422, 'DUPLICATE_CHOICE', 'Use distinct reply choices in each message.')
+      labels.add(label)
+      if (choice.action === 'next_step' && choice.target) reachable.add(choice.target)
+    }
+    for (const [url] of [step.text, ...step.choices.map(choice => choice.label)].join(' ').matchAll(salesUrls)) {
+      if (!destinations.has(url)) problem(422, 'CHAT_REPLY_LINK_NOT_APPROVED', 'Add links using an Open website choice before publishing.')
+    }
+  }
+  if (reachable.size !== config.steps.length) problem(422, 'UNREACHABLE_MESSAGE', 'Connect every message to the first message using reply choices.')
+}
+
+async function checkDelivery(db: Db, workspace: string, id: string, accounts: ReadonlySet<string>, version: number | null) {
+  if (!uuid.test(id)) problem(404, 'AUTOMATION_NOT_FOUND', 'Automation not found.')
+  const { rows: [ready] } = await db.query<SendingAccount & {config: unknown}>(
+    `select case when $3::int is null then a.published_config else a.draft_config end as config,
+      c.external_account_id,c.state,c.granted_scopes,c.expires_at,k.connection_id is not null as credentials
+     from automations a join channel_connections c on (c.workspace_id,c.id)=(a.workspace_id,a.connection_id)
+     left join instagram_connection_credentials k on k.connection_id=c.id
+     where a.workspace_id=$1 and a.id=$2 and a.trigger_type='INCOMING_MESSAGE'
+       and ($3::int is null or a.version=$3) for update of a`,
+  [workspace, id, version])
+  if (!ready) problem(409, 'AUTOMATION_VERSION_CONFLICT', 'Save the latest draft before publishing.')
+  if (!ready.config) problem(404, 'AUTOMATION_NOT_FOUND', 'Published automation not found.')
+  const config = parseChatAutomationConfig(ready.config)
+  validateChatDelivery(config)
+  if (!accounts.has(config.accountId)) problem(409, 'SENDING_PAUSED', 'This Instagram account needs approval for sending.')
+  if (!canSend(ready, config.accountId, accounts)) {
+    problem(409, 'INSTAGRAM_CONNECTION_REQUIRED', 'Reconnect Instagram and grant profile, comments and messaging permissions.')
+  }
+}
+
+export async function publishChatAutomation(db: Db, workspace: string, id: string, expectedVersion: unknown, accounts: ReadonlySet<string>) {
+  if (typeof expectedVersion !== 'number' || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+    problem(422, 'INVALID_VERSION', 'Save the latest draft before publishing.')
+  }
+  await checkDelivery(db, workspace, id, accounts, expectedVersion)
   const result = await db.query(`update automations set status='PUBLISHED',published_config=draft_config,published_version=published_version+1,
     version=version+1,published_at=now(),updated_at=now() where workspace_id=$1 and id=$2 and version=$3
     returning id,status,draft_config,version,created_at,updated_at,published_at`, [workspace, id, expectedVersion])
   return stored(result.rows[0])
 }
 
-export async function setChatAutomationStatus(db: Db, workspace: string, id: string, status: 'PAUSED' | 'PUBLISHED') {
+export async function setChatAutomationStatus(db: Db, workspace: string, id: string, status: 'PAUSED' | 'PUBLISHED', accounts: ReadonlySet<string>) {
+  if (!uuid.test(id)) problem(404, 'AUTOMATION_NOT_FOUND', 'Automation not found.')
+  if (status === 'PUBLISHED') await checkDelivery(db, workspace, id, accounts, null)
   const result = await db.query(`update automations set status=$3,version=version+1,updated_at=now() where workspace_id=$1 and id=$2 and published_config is not null
+    and published_version>0 and published_at is not null and trigger_type='INCOMING_MESSAGE'
     returning id,status,draft_config,version,created_at,updated_at,published_at`, [workspace, id, status])
   if (!result.rows[0]) problem(404, 'AUTOMATION_NOT_FOUND', 'Published automation not found.')
   if (status === 'PAUSED') {

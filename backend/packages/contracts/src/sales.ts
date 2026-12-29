@@ -1,3 +1,16 @@
+export type PublishedAutomation = {
+  id: string
+  name: string
+  trigger: { mode: 'exact' | 'contains' | 'starts_with' | 'any'; keywords: string[] }
+  status: 'live' | 'paused' | 'blocked'
+  publishedAt: string
+  hits: number
+  dailyHits: number[]
+  replies: number
+  clicks: number
+  clickRate: number | null
+}
+
 export type Availability = 'in_stock' | 'out_of_stock' | 'unknown'
 export type Variant = {
   sku: string

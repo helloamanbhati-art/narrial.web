@@ -27,7 +27,7 @@ export const automationOptions: AutomationOption[] = [
   {
     id: 'comments',
     title: 'Post & Reel Comments',
-    description: 'Automatically reply to comments and send private messages.',
+    description: 'Draft only. Preview comment replies and private messages.',
     categories: ['popular', 'all', 'templates'],
     trigger: 'A customer comments on a post or reel',
     action: 'Reply publicly, then continue in a private message',
@@ -35,7 +35,7 @@ export const automationOptions: AutomationOption[] = [
   {
     id: 'stories',
     title: 'Story Replies',
-    description: 'Start a direct conversation when customers reply to your story.',
+    description: 'Draft only. Preview replies to Instagram stories.',
     categories: ['popular', 'all', 'templates'],
     trigger: 'A customer replies to a story',
     action: 'Open a direct conversation with a tailored reply',
@@ -51,7 +51,7 @@ export const automationOptions: AutomationOption[] = [
   {
     id: 'flow',
     title: 'Visual Flow Builder',
-    description: 'Create advanced, multi-step automation workflows.',
+    description: 'Coming soon. Preview multi-step workflows.',
     categories: ['popular', 'all', 'ai'],
     trigger: 'Choose any supported customer action',
     action: 'Connect messages, conditions, and follow-up steps',
@@ -182,7 +182,7 @@ export function AutomationSelectionModal({ onClose, onSelect }: { onClose: () =>
       {selected ? <ConfigurationHandoff option={selected} onBack={() => {
         setSelected(null)
         window.requestAnimationFrame(() => activeCategoryButton.current?.focus())
-      }} onContinue={onSelect && (() => commit(selected.id))} /> : <>
+      }} onContinue={selected.id === 'flow' ? undefined : onSelect && (() => commit(selected.id))} /> : <>
         <aside className="automation-dialog-sidebar" aria-label="Automation library">
           <nav aria-label="Automation categories">
             {categories.map(({ id, label, icon: Icon }) => {

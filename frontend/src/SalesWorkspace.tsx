@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import type { BusinessSettings, CatalogInput, CatalogProduct, PolicyKind, SalesDecision, Variant } from '../../backend/packages/contracts/src/sales'
+import type { PublishedAutomation, BusinessSettings, CatalogInput, CatalogProduct, PolicyKind, SalesDecision, Variant } from '../../backend/packages/contracts/src/sales'
 import type { InstagramConnection, Workspace } from './instagram-connection'
 import { salesApi, type SalesApi } from './sales-api'
 import { DashboardHome, type DashboardSummary, type MetricRange } from './DashboardHome'
-import { AutomationsScreen, type AutomationListItem } from './AutomationsScreen'
+import { AutomationsScreen } from './AutomationsScreen'
 import { ContactsScreen } from './ContactsScreen'
 import { StatsScreen } from './StatsScreen'
 import { readPublishPopup } from './publish-popup'
@@ -25,18 +25,35 @@ const empty: CatalogInput = { sku: '', name: '', description: '', category: 'foo
   availability: 'unknown', url: '', source: '', images: [], variants: [], attributes: {} }
 const blankVariant: Variant = { sku: '', size: '', color: '', shade: '', price: null, availability: 'unknown', url: null }
 
-function useSalesRead<T>(api: SalesApi, path: string | null, revision: number) {
+function useSalesRead<T>(api: SalesApi, path: string | null, revision: number, refresh = false) {
   const [data, setData] = useState<T>()
   const [error, setError] = useState('')
   useEffect(() => {
     let live = true
     setData(undefined)
     setError('')
-    if (path) void api.get<T>(path).then(value => { if (live) setData(value) }, cause => {
-      if (live) setError(cause instanceof Error ? cause.message : 'Could not load this screen.')
-    })
-    return () => { live = false }
-  }, [api, path, revision])
+    if (!path) return
+    let pending = false
+    const load = async () => {
+      if (pending) return
+      pending = true
+      try {
+        const value = await api.get<T>(path)
+        if (live) { setData(value); setError('') }
+      } catch (cause) {
+        if (live) setError(cause instanceof Error ? cause.message : 'Could not load this screen.')
+      } finally { pending = false }
+    }
+    void load()
+    const refreshVisible = () => { if (document.visibilityState === 'visible') void load() }
+    const timer = refresh ? window.setInterval(refreshVisible, 30_000) : undefined
+    if (refresh) window.addEventListener('focus', refreshVisible)
+    return () => {
+      live = false
+      if (timer !== undefined) window.clearInterval(timer)
+      if (refresh) window.removeEventListener('focus', refreshVisible)
+    }
+  }, [api, path, revision, refresh])
   return { data, error }
 }
 
@@ -48,7 +65,7 @@ function Read<T>({ result, children }: { result: { data?: T; error: string }; ch
 
 type Write = (path: string, body: unknown, refresh?: boolean) => Promise<boolean>
 
-export function SalesWorkspace({ page, workspace, connection = null, connectionLoading = false, getToken, homeSetup,
+export function SalesWorkspace({ page, workspace, editId, connection = null, connectionLoading = false, getToken, homeSetup,
   onPageChange = () => {}, onNewAutomation = () => onPageChange('automations'), onCreateAutomation }: {
   page: SalesPage
   workspace: Workspace
@@ -56,7 +73,8 @@ export function SalesWorkspace({ page, workspace, connection = null, connectionL
   connectionLoading?: boolean
   getToken: () => Promise<string | null>
   homeSetup?: ReactNode
-  onPageChange?: (page: SalesPage) => void
+  editId?: string
+  onPageChange?: (page: SalesPage, editId?: string) => void
   onNewAutomation?: () => void
   onCreateAutomation?: (type: AutomationOptionId) => void
 }) {
@@ -65,6 +83,8 @@ export function SalesWorkspace({ page, workspace, connection = null, connectionL
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [publishedName, setPublishedName] = useState<string | null>(null)
+  const showPublished = (name: string) => setPublishedName(readPublishPopup() ? name : null)
   const owner = workspace.role === 'OWNER'
   const operator = workspace.role !== 'VIEWER'
   const write: Write = async (path, body, refresh = true) => {
@@ -83,20 +103,23 @@ export function SalesWorkspace({ page, workspace, connection = null, connectionL
     } finally { setBusy(false) }
   }
   if (page === 'chat-editor') {
-    return <ChatAutomationEditor workspace={workspace} connection={connection} api={api} onBack={() => onPageChange('automations')} />
+    return <ChatAutomationEditor key={editId} editId={editId} workspace={workspace} connection={connection} api={api}
+      onPublished={name => { showPublished(name); onPageChange('automations') }} onBack={() => onPageChange('automations')} />
   }
   if (page === 'automation-editor' || page === 'story-editor') {
     return <AutomationEditor key={page} workspace={workspace} connection={connection} connectionLoading={connectionLoading}
       type={page === 'story-editor' ? 'STORY_REPLY' : 'COMMENT_TO_DM'} api={api} onBack={() => onPageChange('automations')} />
   }
 
-  if (page === 'home') return <section className="sales-panel sales-panel--home" aria-label="Instagram sales assistant">
+  if (page === 'home') return <section className="sales-panel sales-panel--home" aria-label="Workspace overview">
     <HomeOverview api={api} revision={revision} workspace={workspace} setup={homeSetup} onPageChange={onPageChange}
       onNewAutomation={onNewAutomation} onRetry={() => reload(value => value + 1)} />
   </section>
 
   if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner}
-    saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} onCreateAutomation={onCreateAutomation ?? (type => {
+    saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} publishedName={publishedName}
+    onDismissPublished={() => setPublishedName(null)} onPublished={showPublished} onEdit={id => onPageChange('chat-editor', id)}
+    onCreateAutomation={onCreateAutomation ?? (type => {
       if (type === 'comments') onPageChange('automation-editor')
       if (type === 'stories') onPageChange('story-editor')
       if (type === 'messages') onPageChange('chat-editor')
@@ -116,37 +139,23 @@ export function SalesWorkspace({ page, workspace, connection = null, connectionL
   </section>
 }
 
-function AutomationDashboard({ api, revision, write, owner, saving, saveError, onRetry, onCreateAutomation }: {
+function AutomationDashboard({ api, revision, write, owner, saving, saveError, onRetry, onCreateAutomation, onEdit,
+  publishedName, onPublished, onDismissPublished }: {
   api: SalesApi; revision: number; write: Write; owner: boolean; saving: boolean; saveError: string; onRetry: () => void
-  onCreateAutomation: (type: AutomationOptionId) => void
+  onCreateAutomation: (type: AutomationOptionId) => void; onEdit: (id: string) => void
+  publishedName: string | null; onPublished: (name: string) => void; onDismissPublished: () => void
 }) {
-  const readiness = useSalesRead<Readiness>(api, 'automation', revision)
-  const summary = useSalesRead<DashboardSummary>(api, 'summary?range=7d', revision)
-  const [publishedName, setPublishedName] = useState<string | null>(null)
-  const data = readiness.data
-  const metrics = summary.data
-  const status = data?.enabled ? 'live' : data?.ready ? 'paused' : 'draft'
-  const item: AutomationListItem | undefined = data ? {
-    id: 'instagram-sales-assistant',
-    name: 'Instagram sales assistant',
-    description: data.ready ? 'Any comment or direct message' : `${data.missing.length} setup ${data.missing.length === 1 ? 'step' : 'steps'} remaining`,
-    status,
-    lastModified: metrics ? `Updated ${new Date(metrics.lastUpdated).toLocaleDateString([], { day: '2-digit', month: 'short' })}` : 'Workspace automation',
-    hits: metrics?.handled ?? 0,
-    clicks: metrics?.linkOpens ?? 0,
-    clickRate: metrics?.clickRate ?? 0,
-    image: '/instagram-logo.png',
-  } : undefined
-  const readError = readiness.error || summary.error
-  async function toggleAutomation(item: AutomationListItem) {
-    const enabled = item.status !== 'live'
-    const saved = await write('automation', { enabled })
-    if (saved && enabled && readPublishPopup()) setPublishedName(item.name)
+  const { data, error } = useSalesRead<PublishedAutomation[]>(api, 'chat-automations?range=7d', revision, true)
+  async function toggleAutomation(item: PublishedAutomation) {
+    const resume = item.status === 'paused'
+    const saved = await write(`chat-automations/${item.id}/${resume ? 'resume' : 'pause'}`, {})
+    if (saved && resume) onPublished(item.name)
   }
 
-  return <AutomationsScreen items={item ? [item] : []} loading={!data && !readError} error={readError} onRetry={onRetry}
-    saving={saving} saveError={saveError} publishedName={publishedName} onDismissPublished={() => setPublishedName(null)}
-    onToggle={owner && data?.ready ? item => { void toggleAutomation(item) } : undefined} onCreateAutomation={onCreateAutomation} />
+  return <AutomationsScreen items={data} loading={!data && !error} error={error} onRetry={onRetry}
+    saving={saving} saveError={saveError} publishedName={publishedName} onDismissPublished={onDismissPublished}
+    onEdit={owner ? onEdit : undefined} onToggle={owner ? toggleAutomation : undefined}
+    onCreateAutomation={owner ? onCreateAutomation : undefined} />
 }
 
 function HomeOverview({ api, revision, workspace, setup, onPageChange, onNewAutomation, onRetry }: {
@@ -159,7 +168,7 @@ function HomeOverview({ api, revision, workspace, setup, onPageChange, onNewAuto
   onRetry: () => void
 }) {
   const [range, setRange] = useState<MetricRange>('7d')
-  const result = useSalesRead<DashboardSummary>(api, `summary?range=${range}`, revision)
+  const result = useSalesRead<DashboardSummary>(api, `summary?range=${range}&include=automations`, revision)
   return <DashboardHome workspace={workspace} summary={result.data} range={range} onRangeChange={setRange} setup={setup}
     loading={result.data === undefined && !result.error} error={result.error} onRetry={onRetry}
     onPageChange={onPageChange} onNewAutomation={onNewAutomation} />
@@ -167,7 +176,7 @@ function HomeOverview({ api, revision, workspace, setup, onPageChange, onNewAuto
 
 function StatsDashboard({ api, revision, onRetry }: { api: SalesApi; revision: number; onRetry: () => void }) {
   const [range, setRange] = useState<MetricRange>('7d')
-  const result = useSalesRead<DashboardSummary>(api, `summary?range=${range}`, revision)
+  const result = useSalesRead<DashboardSummary>(api, `summary?range=${range}&include=automations`, revision)
   const summary = result.data?.range === range ? result.data : undefined
   return <StatsScreen summary={summary} range={range} onRangeChange={setRange}
     loading={summary === undefined && !result.error} error={result.error} onRetry={onRetry} />

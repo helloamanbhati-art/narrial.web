@@ -23,14 +23,7 @@ function isStoryEditorRoute() {
 function isChatEditorRoute() {
   return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('automation') === 'chat'
 }
-type AutomationItem = { id: string; name: string; keyword: string; post: string; live: boolean }
-type AutomationFilter = 'all' | 'live' | 'paused'
-type QueueSummary = { queue: { pending: number; processing: number; failed: number }; lastUpdated: string }
-
-export function filterAutomations<T extends AutomationItem>(items: T[], filter: AutomationFilter, query: string) {
-  const normalized = query.trim().toLowerCase()
-  return items.filter(item => (filter === 'all' || item.live === (filter === 'live')) && (!normalized || `${item.id} ${item.name} ${item.keyword} ${item.post}`.toLowerCase().includes(normalized)))
-}
+type QueueSummary = { contactCount: number; queue: { pending: number; processing: number; failed: number }; lastUpdated: string }
 
 export const calculateRate = (numerator: number, denominator: number) => denominator > 0 ? numerator / denominator * 100 : 0
 export const percentagePointChange = (current: number, previous: number) => Number((current - previous).toFixed(2))
@@ -84,10 +77,14 @@ function QueueState({ workspace, getToken }: { workspace: Workspace; getToken: (
       : queue.processing ? `${queue.processing} ${queue.processing === 1 ? 'action' : 'actions'} processing`
         : queue.pending ? `${queue.pending} ${queue.pending === 1 ? 'item' : 'items'} waiting`
           : 'No pending or failed actions'
-  return <section className={`dash-queue${queue?.failed ? ' dash-queue--failed' : ''}`} aria-label="Automation queue" aria-live="polite">
-    <header><i />{state}<b>{count}</b></header><div><span><Check /></span><p><strong>{detail}</strong>
+  return <><section className={`dash-queue${queue?.failed ? ' dash-queue--failed' : ''}`} aria-label="Automation queue" aria-live="polite">
+    <header><i />{state}<b>{queue && !error ? count : '—'}</b></header><div><span><Check /></span><p><strong>{detail}</strong>
       <small>{summary ? `Updated ${new Date(summary.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Uses persisted delivery state'}</small></p></div>
   </section>
+    {summary && !error && summary.contactCount != null && <section className="dash-plan" aria-label="Workspace contacts">
+      <header><strong>Contacts</strong><span>{summary.contactCount.toLocaleString()}</span></header>
+    </section>}
+  </>
 }
 
 function Sidebar({ collapsed, page, profile, connection, workspace, getToken, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; connection: InstagramConnection | null; workspace: Workspace | null; getToken: () => Promise<string | null>; onPageChange: (page: WorkspacePage) => void }) {
@@ -96,7 +93,7 @@ function Sidebar({ collapsed, page, profile, connection, workspace, getToken, on
   return <aside className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'Narrial AI'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => {
     const comingSoon = label === 'AI Agents'
     return <button className={comingSoon ? 'is-coming-soon' : page === target ? 'is-active' : ''} type="button" aria-current={!comingSoon && page === target ? 'page' : undefined} disabled={comingSoon} title={comingSoon ? 'Coming soon' : undefined} onClick={comingSoon ? undefined : () => onPageChange(target)} key={label}><Icon /><span>{label}</span>{comingSoon && <b>Soon</b>}</button>
-  })}<button type="button" disabled title="Coming soon"><Gift /><span>Refer and earn</span></button></nav><div className="dash-sidebar-bottom">{workspace && <QueueState workspace={workspace} getToken={getToken} />}<section className="dash-plan" aria-label="Current plan"><header><strong>Free plan</strong><span>0% used</span></header><p>Contacts <span><b>1</b> / 2,000</span></p><i><b /></i><button type="button"><Sparkles />Upgrade to Pro</button></section><nav className="dash-nav dash-nav--utility" aria-label="Support and settings">{utilities.map(([Icon, label]) => label === 'Settings'
+  })}<button type="button" disabled title="Coming soon"><Gift /><span>Refer and earn</span></button></nav><div className="dash-sidebar-bottom">{workspace && <QueueState workspace={workspace} getToken={getToken} />}<nav className="dash-nav dash-nav--utility" aria-label="Support and settings">{utilities.map(([Icon, label]) => label === 'Settings'
     ? <button className={page === 'settings' ? 'is-active' : ''} type="button" aria-current={page === 'settings' ? 'page' : undefined} onClick={() => onPageChange('settings')} key={label}><Icon /><span>{label}</span></button>
     : <button type="button" disabled title="Coming soon" key={label}><Icon /><span>{label}</span></button>)}</nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div></aside>
 }
@@ -109,10 +106,6 @@ function EmptyPerformance() {
 function HomeScreen({ range, setRange, workspace, connection, connectionState, error, profile, profileState, profileError, onConnect, onDisconnect, onRetryProfile, onNewAutomation }: { range: Range; setRange: (range: Range) => void; workspace: Workspace | null; connection: InstagramConnection | null; connectionState: ConnectionState; error: string | null; profile: InstagramBusinessProfile | null; profileState: ProfileBuildState; profileError: string | null; onConnect: () => void; onDisconnect: () => void; onRetryProfile: () => void; onNewAutomation: () => void }) {
   const connected = connection?.state === 'ACTIVE' && !connection.requiresReauthorization
   return <><header className="dash-topbar"><div><span>Home</span></div><button className="dash-primary" type="button" aria-haspopup="dialog" onClick={onNewAutomation}><Plus />New automation</button></header><div className="dash-content"><section className="dash-welcome"><div><p>Welcome,</p><h1>No activity yet</h1></div><div className="dash-ranges" aria-label="Analytics date range">{ranges.map(item => <button type="button" aria-pressed={range === item} onClick={() => setRange(item)} key={item}>{item}</button>)}</div></section><InstagramConnectionCard workspace={workspace} connection={connection} state={connectionState} error={error} onConnect={onConnect} onDisconnect={onDisconnect} />{connected && <InstagramProfileBuilder connection={connection} profile={profile} state={profileState} error={profileError} onRetry={onRetryProfile} />}<section className="dash-insights" aria-label="Dashboard insights"><article><strong>0 min</strong><p>Time saved will appear after your first reply</p></article><article><strong>Not enough data</strong><p>Posting insights will appear after activity</p></article><article><strong>No link clicks yet</strong><p>Tracked link clicks will appear here</p></article></section><section className="dash-latest"><header className="dash-section-head"><div><h2>Latest automations</h2><span>newest first</span></div></header><div className="auto-empty"><strong>No automations yet</strong><p>Create your first automation to start replying to customers.</p></div></section><EmptyPerformance /></div></>
-}
-
-function AutomationsScreen() {
-  return <><header className="dash-topbar auto-topbar"><div><h1>Automations</h1></div><button className="dash-primary" type="button"><Plus />New automation</button></header><div className="auto-content"><section className="auto-toolbar" aria-label="Automation controls"><div className="auto-tabs"><button type="button" aria-pressed="true">All <span>0</span></button><button type="button" aria-pressed="false">Live <span>0</span></button><button type="button" aria-pressed="false">Paused <span>0</span></button></div><div className="auto-tools"><label><span className="sr-only">Search automations</span><input placeholder="Search name, keyword or post" disabled /></label></div></section><section className="auto-starter"><div><header><strong>Conversation starter</strong></header><p>Greet everyone who opens a DM with quick-reply buttons.</p></div><button className="auto-setup" type="button">Set up starter</button></section><section className="auto-table" aria-label="Automations"><div className="auto-table-head"><span>Automation</span><span>Status · last modified</span><span>Hits</span><span>Clicks</span><span>Click rate</span><span>7 days</span></div><div className="auto-empty"><strong>No automations yet</strong><p>Create your first automation to start replying to customers.</p></div></section></div></>
 }
 
 const noToken = async () => null
@@ -139,12 +132,14 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   const [error, setError] = useState<string | null>(initialError)
   const resumedInstagramIntent = useRef(false)
 
-  const navigate = (target: WorkspacePage) => {
+  const navigate = (target: WorkspacePage, editId?: string) => {
     if ((target === 'story-editor') !== isStoryEditorRoute() || (target === 'chat-editor') !== isChatEditorRoute()) {
       const url = new URL(window.location.href)
       if (target === 'story-editor') url.searchParams.set('automation', 'story-reply')
       else if (target === 'chat-editor') url.searchParams.set('automation', 'chat')
       else url.searchParams.delete('automation')
+      if (target === 'chat-editor' && editId) url.searchParams.set('editId', editId)
+      else url.searchParams.delete('editId')
       window.history.pushState(window.history.state, '', url)
     }
     if ((target === 'story-editor' || target === 'chat-editor') && window.matchMedia('(max-width: 820px)').matches) setCollapsed(true)
@@ -257,12 +252,12 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
       <button className="dash-collapse" type="button" aria-label="Collapse sidebar" aria-pressed={collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose /></button>
       {page === 'settings' ? <SettingsScreen account={account} workspace={workspace} connection={connection}
         connectionState={connectionState} connectionError={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : workspace ? <>
-        <SalesWorkspace key={workspace.id} page={page} workspace={workspace} connection={connection} connectionLoading={connectionState === 'loading'} getToken={getToken} onPageChange={navigate} onNewAutomation={openNewAutomation} onCreateAutomation={createAutomation}
+        <SalesWorkspace key={workspace.id} page={page} editId={isChatEditorRoute() ? new URLSearchParams(window.location.search).get('editId') ?? undefined : undefined} workspace={workspace} connection={connection} connectionLoading={connectionState === 'loading'} getToken={getToken} onPageChange={navigate} onNewAutomation={openNewAutomation} onCreateAutomation={createAutomation}
           homeSetup={page === 'home' && (connection?.state !== 'ACTIVE' || connection.requiresReauthorization || error) ?
             <InstagramConnectionCard workspace={workspace} connection={connection} state={connectionState} error={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} /> : undefined} />
       </> : page === 'inbox' ? <ContactsScreen /> : page === 'home' ? <HomeScreen range={range} setRange={setRange} workspace={workspace} connection={connection} connectionState={connectionState} error={error}
           profile={businessProfile} profileState={profileState} profileError={profileError} onConnect={connectInstagram} onDisconnect={disconnectInstagram} onRetryProfile={retryInstagramProfile} onNewAutomation={openNewAutomation} />
-        : page === 'automations' ? <AutomationManagementScreen onCreateAutomation={createAutomation} /> : page === 'stats' ? <StatsScreen /> : page === 'story-editor' && !error
+        : page === 'automations' ? <AutomationManagementScreen loading={!error} error={error ?? ''} /> : page === 'stats' ? <StatsScreen /> : page === 'story-editor' && !error
           ? <div className="builder-media-skeleton is-story" role="status" aria-label="Loading Instagram account"><i /><i /><i /></div>
           : <p role="status">{error ?? 'Loading workspace…'}</p>}
       {showNewAutomation && <AutomationSelectionModal onClose={closeNewAutomation} onSelect={createAutomation} />}

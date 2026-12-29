@@ -214,6 +214,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
       commentReplies: 1,
       directMessages: 1,
       newContacts: 1,
+      contactCount: 1,
       timeSavedMinutes: 5,
       linkOpens: 2,
       trackedMessages: 1,
@@ -306,10 +307,22 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
         { id: 'shop', label: 'Shop', action: 'website', target: purchase },
       ] }],
     }))
-    await json(await api(`chat-automations/${chat.id}/publish`, { version: chat.version }))
+    const list = async () => json(await api('chat-automations?range=7d'))
+    expect(await list()).toEqual([])
+    const publication = await json<{version: number}>(await api(`chat-automations/${chat.id}/publish`, { version: chat.version }))
+    expect(await json(await api('chat-automations/draft'))).toBeNull()
+    expect(await json(await api('chat-automations', undefined, other, 'other'))).toEqual([])
+    expect((await api('chat-automations', undefined, other)).status).toBe(404)
+    expect(await list()).toMatchObject([{ id: chat.id, name: 'Store welcome', status: 'live', hits: 0, clicks: 0, clickRate: null }])
+    await json(await api(`chat-automations/${chat.id}`, {
+      version: publication.version, name: 'Unpublished edit', accountId: account,
+      trigger: { mode: 'any', keywords: [], caseInsensitive: true },
+      steps: [{ id: 'next', type: 'text', text: 'Still a draft', choices: [] }],
+    }))
     const beforeChat = posts.length
     await json(await webhook(dm('chat-paused', 'hello', start + 9000)))
     await json(await api(`chat-automations/${chat.id}/pause`, {}))
+    expect(await list()).toMatchObject([{ status: 'paused', name: 'Store welcome', trigger: { keywords: ['hello'] }, hits: 1, replies: 0 }])
     await deliverSalesReply(delivery)
     expect(posts).toHaveLength(beforeChat)
 
@@ -323,6 +336,21 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     const choiceLink = new URL(posts.at(-1)![1].message.text)
     const choiceRedirect = await fetch(base + choiceLink.pathname, { redirect: 'manual' })
     expect(choiceRedirect.headers.get('Location')).toBe(purchase)
+    await fetch(base + choiceLink.pathname, { redirect: 'manual' })
+    expect(await list()).toMatchObject([{ status: 'live', hits: 2, dailyHits: [0, 0, 0, 0, 0, 0, 2], replies: 2, clicks: 2, clickRate: 100 }])
+    await pg.query("update automation_executions set started_at=now()-interval '8 days'")
+    expect(await list()).toMatchObject([{ hits: 0, dailyHits: [0, 0, 0, 0, 0, 0, 0] }])
+    const second = await json<{ id: string; version: number }>(await api(`chat-automations/${chat.id}/duplicate`, {}))
+    expect(await list()).toHaveLength(1)
+    await json(await api(`chat-automations/${second.id}/publish`, { version: second.version }))
+    expect(await json(await api('summary?range=all&include=automations'))).toMatchObject({ automations: [
+      { id: second.id, hits: 0, replies: 0, clicks: 0, clickRate: null },
+      { id: chat.id, hits: 2, replies: 2, clicks: 2, clickRate: 100 },
+    ] })
+    await pg.query("update channel_connections set expires_at=now()-interval '1 day' where id=$1", [connection])
+    expect(await list()).toMatchObject([{ status: 'blocked' }, { status: 'blocked' }])
+    await json(await api(`chat-automations/${chat.id}/pause`, {}))
+    expect((await api(`chat-automations/${chat.id}/resume`, {})).status).toBe(409)
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
     await pg.close()

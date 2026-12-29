@@ -1,37 +1,43 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Ellipsis, Filter, Globe2, Plus, Search, Zap } from 'lucide-react'
+import { Filter, Pause, Pencil, Plus, Search, Zap } from 'lucide-react'
+import type { PublishedAutomation } from '../../backend/packages/contracts/src/sales'
+import { automationStatus as statusLabels } from './DashboardHome'
 import { AutomationSelectionModal, type AutomationOptionId } from './AutomationSelectionModal'
 
-export type AutomationStatus = 'draft' | 'live' | 'paused'
-export type AutomationListItem = {
-  id: string
-  name: string
-  description: string
-  status: AutomationStatus
-  lastModified: string
-  hits: number
-  clicks: number
-  clickRate: number
-  image?: string
+type AutomationStatus = PublishedAutomation['status']
+
+function triggerDescription({ trigger }: PublishedAutomation) {
+  if (trigger.mode === 'any') return 'Any incoming message'
+  const match = { exact: 'matches', contains: 'contains', starts_with: 'starts with' }
+  return `Message ${match[trigger.mode]} “${trigger.keywords.join('”, “')}”`
 }
 
 type AutomationFilter = 'all' | AutomationStatus
 
-export function filterAutomationList(items: AutomationListItem[], filter: AutomationFilter, query: string) {
+export function filterAutomationList(items: PublishedAutomation[], filter: AutomationFilter, query: string) {
   const normalized = query.trim().toLowerCase()
   return items.filter(item => (filter === 'all' || item.status === filter)
-    && (!normalized || `${item.name} ${item.description} ${item.status}`.toLowerCase().includes(normalized)))
+    && (!normalized || `${item.name} ${triggerDescription(item)} ${statusLabels[item.status]}`.toLowerCase().includes(normalized)))
 }
 
 const filters: readonly [AutomationFilter, string][] = [
   ['all', 'All'],
-  ['draft', 'Draft'],
   ['live', 'Live'],
   ['paused', 'Paused'],
+  ['blocked', 'Needs attention'],
 ]
 
 function Status({ status }: { status: AutomationStatus }) {
-  return <span className={`automation-status is-${status}`}><i />{status[0].toUpperCase() + status.slice(1)}</span>
+  return <span className={`automation-status is-${status}`}><i />{statusLabels[status]}</span>
+}
+
+function Activity({ dailyHits }: PublishedAutomation) {
+  const peak = Math.max(...dailyHits)
+  if (!peak) return <span className="automation-number" aria-label="No hits in seven days">—</span>
+  const points = dailyHits.map((hits, i) => `${3 + 14 * i},${25 - hits / peak * 22}`)
+  return <svg className="automation-trend" viewBox="0 0 90 28" role="img" aria-label={`Daily hits, oldest first: ${dailyHits.join(', ')}`}>
+    <path d={`M${points.join(' L')}`} />
+  </svg>
 }
 
 function PublishSuccessDialog({ name, onClose }: { name: string; onClose: () => void }) {
@@ -46,12 +52,13 @@ function PublishSuccessDialog({ name, onClose }: { name: string; onClose: () => 
   </dialog>
 }
 
-export function AutomationsScreen({ items = [], loading = false, error = '', onRetry, onToggle, onCreateAutomation, saving = false, saveError, publishedName, onDismissPublished }: {
-  items?: AutomationListItem[]
+export function AutomationsScreen({ items = [], loading = false, error = '', onRetry, onToggle, onEdit, onCreateAutomation, saving = false, saveError, publishedName, onDismissPublished }: {
+  items?: PublishedAutomation[]
   loading?: boolean
   error?: string
   onRetry?: () => void
-  onToggle?: (item: AutomationListItem) => void
+  onToggle?: (item: PublishedAutomation) => void
+  onEdit?: (id: string) => void
   onCreateAutomation?: (type: AutomationOptionId) => void
   saving?: boolean
   saveError?: string
@@ -66,10 +73,11 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
   const visibleItems = useMemo(() => filterAutomationList(items, filter, query), [filter, items, query])
   const counts = useMemo(() => ({
     all: items.length,
-    draft: items.filter(item => item.status === 'draft').length,
+    blocked: items.filter(item => item.status === 'blocked').length,
     live: items.filter(item => item.status === 'live').length,
     paused: items.filter(item => item.status === 'paused').length,
   }), [items])
+  const tabs = filters.filter(([value]) => value !== 'blocked' || counts.blocked || filter === 'blocked')
 
   function clearFilters() {
     setFilter('all')
@@ -79,19 +87,19 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
   return <>
     <header className="dash-topbar automation-topbar">
       <div><Zap aria-hidden="true" /><h1>Automations</h1></div>
-      <button className="automation-new-button" type="button" aria-haspopup="dialog" onClick={() => setShowNewAutomation(true)}><Plus />New automation</button>
+      {onCreateAutomation && <button className="automation-new-button" type="button" aria-haspopup="dialog" onClick={() => setShowNewAutomation(true)}><Plus />New automation</button>}
     </header>
 
     <div className="automations-page">
       <section className="automation-toolbar" aria-label="Automation controls">
         <div className="automation-tabs" role="group" aria-label="Filter automations by status">
-          {filters.map(([value, label]) => <button type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} key={value}>{label} <span>{counts[value]}</span></button>)}
+          {tabs.map(([value, label]) => <button type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} key={value}>{label} <span>{loading || error ? '—' : counts[value]}</span></button>)}
         </div>
         <div className="automation-tools">
-          <label className="automation-search"><Search aria-hidden="true" /><span className="sr-only">Search automations</span><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search name, keyword or post" /></label>
+          <label className="automation-search"><Search aria-hidden="true" /><span className="sr-only">Search automations</span><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search name or keyword" /></label>
           <div className="automation-filter-wrap">
             <button className="automation-filter" type="button" aria-expanded={showStatusFilter} onClick={() => setShowStatusFilter(value => !value)}><Filter />Filter</button>
-            {showStatusFilter && <div className="automation-filter-menu" role="menu">{filters.slice(1).map(([value, label]) => <button type="button" role="menuitem" onClick={() => { setFilter(value); setShowStatusFilter(false) }} key={value}><span className={`filter-dot is-${value}`} />{label}<b>{counts[value]}</b></button>)}</div>}
+            {showStatusFilter && <div className="automation-filter-menu" role="menu">{tabs.map(([value, label]) => <button type="button" role="menuitem" onClick={() => { setFilter(value); setShowStatusFilter(false) }} key={value}><span className={`filter-dot is-${value}`} />{label}<b>{loading || error ? '—' : counts[value]}</b></button>)}</div>}
           </div>
         </div>
       </section>
@@ -99,25 +107,30 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
       {error && <div className="automation-error" role="alert"><span>{error}</span>{onRetry && <button type="button" onClick={onRetry}>Try again</button>}</div>}
       {saveError && <div className="automation-error" role="alert">{saveError}</div>}
 
-      <section className="automation-table" aria-label="Automations">
-        <div className="automation-table-head" aria-hidden="true"><span>Automation</span><span>Status · last modified</span><span>Hits</span><span>Clicks</span><span>Click rate</span><span>7 days</span><span /></div>
+      <section className="automation-table" aria-label="Published automations over the last seven days">
+        <div className="automation-table-head" aria-hidden="true"><span>Automation</span><span>Status · last published</span><span title="Number of times the automation started">Hits</span><span>Clicks</span><span title="Share of tracked messages that were clicked">Click rate</span><span>7 days</span><span /></div>
         {loading && <div className="automation-loading" role="status" aria-label="Loading automations"><i /><i /></div>}
-        {!loading && visibleItems.map(item => <article className="automation-row" key={item.id}>
+        {!loading && !error && visibleItems.map(item => <article className="automation-row" key={item.id}>
           <div className="automation-identity">
-            <span className="automation-avatar">{item.image ? <img src={item.image} alt="" /> : <Globe2 />}</span>
-            <span><strong>{item.name}</strong><small>{item.description}</small></span>
+            <span className="automation-avatar"><img src="/instagram-logo.png" alt="" /></span>
+            <span><strong>{item.name}</strong><small title={triggerDescription(item)}>{triggerDescription(item)}</small></span>
           </div>
-          <div className="automation-status-cell"><Status status={item.status} /><small>{item.lastModified}</small></div>
-          <strong className="automation-number">{item.hits.toLocaleString()}</strong>
-          <strong className="automation-number">{item.clicks.toLocaleString()}</strong>
-          <div className="automation-rate"><i><b style={{ width: `${Math.min(100, item.clickRate)}%` }} /></i><span>{item.clickRate.toFixed(1)}%</span></div>
-          <svg className="automation-trend" viewBox="0 0 90 28" role="img" aria-label={`${item.name} activity over seven days`}><path d="M2 20 C16 20 22 19 34 20 S55 20 66 18 S78 20 88 19" /><circle cx="88" cy="19" r="2" /></svg>
+          <div className="automation-status-cell"><Status status={item.status} /><small>Published {new Date(item.publishedAt).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}</small></div>
+          <strong className="automation-number"><span className="sr-only">Hits </span>{item.hits.toLocaleString()}</strong>
+          <strong className="automation-number"><span className="sr-only">Clicks </span>{item.clicks.toLocaleString()}</strong>
+          <div className="automation-rate"><span className="sr-only">Click rate </span>{item.clickRate == null ? <span title="No tracked messages">—</span> : <><i><b style={{ width: `${item.clickRate}%` }} /></i><span>{item.clickRate.toFixed(1)}%</span></>}</div>
+          <Activity {...item} />
           <div className="automation-row-actions">
-            {onToggle && item.status !== 'draft' && <button className={`automation-switch${item.status === 'live' ? ' is-on' : ''}`} type="button" role="switch" aria-checked={item.status === 'live'} aria-label={`${item.status === 'live' ? 'Pause' : 'Enable'} ${item.name}`} disabled={saving} onClick={() => onToggle(item)}><i /></button>}
-            <button className="automation-more" type="button" aria-label={`More options for ${item.name}`}><Ellipsis /></button>
+            {onToggle && item.status === 'blocked' && <button type="button" className="automation-more" aria-label={`Pause ${item.name}`} disabled={saving} onClick={() => onToggle(item)}><Pause /></button>}
+            {onToggle && item.status !== 'blocked' && <button className={`automation-switch${item.status === 'live' ? ' is-on' : ''}`} type="button" role="switch" aria-checked={item.status === 'live'} aria-label={`${item.status === 'paused' ? 'Resume' : 'Pause'} ${item.name}`} disabled={saving} onClick={() => onToggle(item)}><i /></button>}
+            {onEdit && <button className="automation-more" type="button" aria-label={`Edit ${item.name}`} disabled={saving} onClick={() => onEdit(item.id)}><Pencil /></button>}
           </div>
         </article>)}
-        {!loading && !visibleItems.length && <div className="automation-empty"><span><Zap /></span><strong>{items.length ? 'No matching automations' : 'No automations yet'}</strong><p>{items.length ? 'Try another search or status filter.' : 'Create your first automation to start replying to customers.'}</p><button type="button" onClick={items.length ? clearFilters : () => setShowNewAutomation(true)}>{items.length ? 'Clear filters' : 'Create automation'}</button></div>}
+        {!loading && !error && !visibleItems.length && <div className="automation-empty" role="status">
+          <span><Zap /></span><strong>{items.length ? 'No matching automations' : 'No published automations yet'}</strong>
+          <p>{items.length ? 'Try another search or status filter.' : 'Incoming Messages automations appear here after you publish them.'}</p>
+          {items.length ? <button type="button" onClick={clearFilters}>Clear filters</button> : onCreateAutomation && <button type="button" onClick={() => onCreateAutomation('messages')}>Set up incoming messages</button>}
+        </div>}
       </section>
     </div>
     {showNewAutomation && <AutomationSelectionModal onClose={closeNewAutomation} onSelect={onCreateAutomation} />}
