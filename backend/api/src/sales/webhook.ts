@@ -6,6 +6,8 @@ import { igId, object, problem, transaction, type Database } from './db.js'
 import { executePublishedChatAutomation } from '../automations/chat-execution.js'
 import { executePublishedComment } from '../automations/comment-execution.js'
 
+export type QueueSignals = Record<'DM' | 'COMMENT', { notify(): void }>
+
 type InstagramEvent = {
   account: string
   customer: string
@@ -20,6 +22,7 @@ type InstagramEvent = {
 
 function list(value: unknown): unknown[] { return Array.isArray(value) ? value : [] }
 function id(value: unknown): string | null { return typeof value === 'string' && igId.test(value) ? value : null }
+function username(value: unknown): string | null { return typeof value === 'string' && /^[\w.]{1,100}$/.test(value) ? value : null }
 function timestamp(value: unknown, multiply: number, now: number): Date | null {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value * multiply < 1 ||
       value * multiply > now + 60_000 || value * multiply < now - 8 * 86_400_000) return null
@@ -53,7 +56,7 @@ export function normalizeInstagram(payload: unknown, now = Date.now()): Instagra
             !comment || !mediaId || !text || media.ad_id || value.is_deleted === true || value.is_echo === true ||
             (value.verb !== undefined && value.verb !== 'add') ||
             (media.media_product_type && !['REELS', 'FEED'].includes(String(media.media_product_type)))) continue
-        events.push({ account, customer: author, username: typeof from.username === 'string' && /^[\w.]{1,100}$/.test(from.username) ? from.username : null,
+        events.push({ account, customer: author, username: username(from.username),
           id: comment, kind: 'COMMENT', media: mediaId, mediaType: media.media_product_type === 'REELS' ? 'REELS' : 'POST', body: text, time: commentTime })
       }
       for (const rawMessage of [...list(entry.messaging), ...changes.filter(change => change.field === 'messages').map(change => change.value)]) {
@@ -69,7 +72,8 @@ export function normalizeInstagram(payload: unknown, now = Date.now()): Instagra
           message.is_self || message.is_deleted || message.is_unsupported || message.admin_text ||
           (!echo && (recipient !== account || sender === account || message.is_echo))) continue
         const media = list(message.attachments).map(item => id(object(object(item).payload).ig_post_media_id)).find(Boolean) ?? null
-        events.push({ account, customer: echo ? recipient : sender, username: null, id: messageId, kind: echo ? 'ECHO' : 'DM', media, body: text, time })
+        events.push({ account, customer: echo ? recipient : sender, username: echo ? null : username(object(value.sender).username),
+          id: messageId, kind: echo ? 'ECHO' : 'DM', media, body: text, time })
       }
     }
   }
@@ -111,13 +115,15 @@ export function decodeJson(bytes: Buffer): unknown {
   try { return JSON.parse(bytes.toString('utf8')) as unknown } catch { return problem(422, 'INVALID_JSON', 'Expected JSON.') }
 }
 
-export async function acceptWebhook(db: Database, config: MetaConfig, signature: unknown, bytes: Buffer) {
+export async function acceptWebhook(db: Database, config: MetaConfig, signature: unknown, bytes: Buffer, wake?: QueueSignals) {
   const expected = 'sha256=' + createHmac('sha256', config.appSecret).update(bytes).digest('hex')
   if (typeof signature !== 'string' || !matchesSecret(signature, expected)) {
     problem(403, 'INVALID_WEBHOOK_SIGNATURE', 'Webhook signature did not match.')
   }
   const events = normalizeInstagram(decodeJson(bytes))
-  const matched = await storeInstagramEvents(db, config.tokenEncryptionKey, events)
+  const { matched, dms } = await storeInstagramEvents(db, config.tokenEncryptionKey, events)
+  if (dms) wake?.DM.notify()
+  if (matched) wake?.COMMENT.notify()
   console.info(JSON.stringify({ event: 'instagram_webhook', accepted: events.length,
     comments: events.filter(e => e.kind === 'COMMENT').length, matched }))
 }
@@ -130,13 +136,14 @@ export async function storeGraphComments(db: Database, key: Uint8Array, account:
   const entry = comments.filter(row => row.time >= now - 5 * 60_000 && row.time <= now).map(row => ({
     id: account, time: row.time, changes: [{ field: 'comments', value: row }],
   }))
-  return storeInstagramEvents(db, key, normalizeInstagram({ object: 'instagram', entry }, now), connection)
+  return (await storeInstagramEvents(db, key, normalizeInstagram({ object: 'instagram', entry }, now), connection)).matched
 }
 
 const skipRecovery = Symbol('comment no longer eligible')
 
 async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, events: InstagramEvent[], graphConnection?: string) {
   let matched = 0
+  let dms = 0
   for (const event of events) {
     const queued = await transaction(db, async client => {
       const { rows: [connection] } = await client.query<{ id: string; workspace_id: string; retention_days: number; account_username: string | null }>(
@@ -180,8 +187,10 @@ async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, eve
       const contact = await client.query<{id: string}>(`insert into contacts
         (workspace_id,connection_id,external_user_id,username_snapshot,first_seen_at,last_seen_at)
         values ($1,$2,$3,$4,$5,$5) on conflict (connection_id,external_user_id) do update
-        set last_seen_at=greatest(contacts.last_seen_at,excluded.last_seen_at),
-        username_snapshot=coalesce(contacts.username_snapshot,excluded.username_snapshot) returning id`,
+        set first_seen_at=least(contacts.first_seen_at,excluded.first_seen_at),
+        last_seen_at=greatest(contacts.last_seen_at,excluded.last_seen_at),
+        username_snapshot=case when contacts.username_snapshot is null or excluded.last_seen_at>=contacts.last_seen_at
+          then coalesce(excluded.username_snapshot,contacts.username_snapshot) else contacts.username_snapshot end returning id`,
       [workspace, connection.id, event.customer, event.username, event.time])
       const thread = await client.query<{id: string; paused: boolean}>(`insert into sales_conversations
         (workspace_id,connection_id,account_id,contact_id,last_inbound_at) values ($1,$2,$3,$4,$5)
@@ -192,7 +201,7 @@ async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, eve
         (workspace_id,conversation_id,receipt_id,kind,provider_id,media_id,body,occurred_at)
         values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
       [workspace, thread.rows[0].id, receipt.rows[0].id, event.kind, event.id, event.media, event.body, event.time])
-      if (event.kind === 'DM') await executePublishedChatAutomation(client, {
+      if (event.kind === 'DM' && !thread.rows[0].paused) await executePublishedChatAutomation(client, {
         workspaceId: workspace, connectionId: connection.id, conversationId: thread.rows[0].id,
         inquiryId: inquiry.rows[0].id, receiptId: receipt.rows[0].id, providerEventId: event.id,
         accountId: event.account, username: event.username, body: event.body,
@@ -204,11 +213,12 @@ async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, eve
       if (graphConnection && !triggered) throw skipRecovery
       if (event.kind === 'COMMENT') await client.query(`insert into media_items (workspace_id,connection_id,external_media_id,media_type)
         values ($1,$2,$3,$4) on conflict (connection_id,external_media_id) do nothing`, [workspace, connection.id, event.media, event.mediaType])
-      return triggered
+      return event.kind === 'DM' || triggered
     }).catch(error => {
       if (error !== skipRecovery) throw error
     })
-    if (queued) matched++
+    if (queued && event.kind === 'DM') dms++
+    else if (queued) matched++
   }
-  return matched
+  return { matched, dms }
 }

@@ -632,12 +632,13 @@
 .contacts-topbar > div > svg { width: 21px; height: 21px; color: var(--d-text); stroke-width: 1.7; }
 .contacts-topbar h1 { margin: 0; font-size: 22px; font-weight: 550; letter-spacing: -.025em; }
 .contacts-download { height: 40px; padding: 0 15px; border: 0; border-radius: 10px; display: flex; align-items: center; gap: 10px; background: var(--d-control); color: var(--d-text); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
-.contacts-download:hover { background: #eceef0; }
+.contacts-download:enabled:hover { background: var(--d-border); }
+.contacts-download:disabled { opacity: .6; cursor: default; }
 .contacts-download svg { width: 18px; height: 18px; }
 .contacts-download span { padding: 2px 7px; border-radius: 5px; background: #9a6923; color: #fff; font-size: 9px; letter-spacing: .04em; }
 
 .contacts-page { min-height: calc(100vh - 88px); padding: 12px 14px 48px; background: var(--d-bg); color: var(--d-text); overflow-x: auto; }
-.contacts-toolbar { min-width: 1040px; min-height: 45px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.contacts-toolbar { min-height: 45px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .contacts-tabs { padding: 4px; border-radius: 11px; display: flex; align-items: center; background: var(--d-control); }
 .contacts-tabs button { height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--d-text); font: inherit; font-size: 13px; cursor: pointer; }
 .contacts-tabs button span { margin-left: 3px; color: var(--d-text); }
@@ -656,9 +657,10 @@
 .contacts-filter-menu button:hover { background: var(--d-control); }
 .contacts-filter-menu b { color: var(--d-muted); font-weight: 500; }
 
-.contacts-table { min-width: 1250px; margin-top: 7px; }
+.contacts-table { min-width: 1050px; margin-top: 7px; }
 .contacts-table-head,
-.contact-row { display: grid; grid-template-columns: 36px minmax(250px, 1.5fr) minmax(230px, 1fr) 138px minmax(150px, .8fr) 120px 118px 38px; align-items: center; }
+.contact-row { display: grid; grid-template-columns: 36px minmax(175px, 1.1fr) minmax(200px, 1.35fr) 144px minmax(140px, 1fr) minmax(165px, .95fr) minmax(180px, auto); align-items: center; }
+.contacts-table-head .is-reversed { transform: rotate(180deg); }
 .contacts-table-head { height: 42px; border-bottom: 1px solid var(--d-border); color: var(--d-muted); font-size: 12px; }
 .contacts-table-head > span,
 .contacts-table-head > button { min-width: 0; padding: 0 10px; }
@@ -679,17 +681,17 @@
 .contact-identity strong,
 .contact-source strong,
 .contact-last strong { overflow: hidden; color: var(--d-text); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.contact-source { gap: 10px; }
-.contact-source img { width: 30px; height: 30px; flex: 0 0 auto; border-radius: 6px; object-fit: cover; }
+.contact-source { gap: 10px; text-decoration: none; }
+a.contact-source:hover strong { text-decoration: underline; }
+.contact-preview { position: relative; display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 6px; background: var(--d-control); color: var(--d-muted); }
+.contact-preview svg { width: 17px; height: 17px; }
+.contact-preview img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .contact-last { align-items: flex-start; flex-direction: column; gap: 4px; }
 .contact-last small { color: var(--d-muted); font-size: 11px; }
 .contact-muted { overflow: hidden; color: var(--d-muted); text-overflow: ellipsis; white-space: nowrap; }
 .contact-engagement { gap: 13px; }
-.contact-engagement span { display: flex; align-items: center; gap: 5px; }
+.contact-engagement > span { display: flex; align-items: center; gap: 5px; }
 .contact-engagement svg { width: 15px; height: 15px; color: var(--d-text); }
-.contact-more { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px; display: grid; place-items: center; background: transparent; color: var(--d-text); cursor: pointer; }
-.contact-more:hover { background: var(--d-control); }
-.contact-more svg { width: 18px; height: 18px; }
 .contacts-empty { min-height: 320px; display: flex; align-items: center; justify-content: center; flex-direction: column; color: var(--d-text); text-align: center; }
 .contacts-empty > svg { width: 30px; height: 30px; }
 .contacts-empty strong { margin-top: 12px; color: var(--d-text); font-size: 15px; }
@@ -705,6 +707,8 @@
   .contacts-topbar h1 { font-size: 19px; }
   .contacts-download { width: 40px; padding: 0; justify-content: center; font-size: 0; }
   .contacts-download span { display: none; }
-  .contacts-toolbar { min-width: 900px; }
-  .contacts-table { min-width: 1120px; }
+  .contacts-tabs { max-width: 100%; overflow-x: auto; }
+  .contacts-tabs button { white-space: nowrap; }
+  .contacts-tools { width: 100%; }
+  .contacts-search { min-width: 0; flex: 1; }
 }

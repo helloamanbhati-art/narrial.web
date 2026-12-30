@@ -1,6 +1,8 @@
 # Instagram sales assistant
 
-The catalog, inbox and automation screens use the existing Clerk workspace session. PostgreSQL stores the webhook receipt, conversation and queued inquiry in one transaction. A persistent sales worker stores the decision and a unique reply action before calling Meta. An ambiguous send stays out of the retry queue for merchant review.
+The catalog, inbox and automation screens use the existing Clerk workspace session. PostgreSQL stores the webhook receipt, conversation and queued inquiry in one transaction. The persistent Node API or standalone sales worker stores the decision and a unique reply action before calling Meta. An ambiguous send stays out of the retry queue for merchant review.
+
+For DMs, the assistant uses up to six recent turns within 24 hours. It combines consecutive superseded text fragments from the last 30 seconds and checks numbered product choices against the last sent list and current catalog version. A new media reference starts a fresh product search. Complaints, missing policies and uncertain variant details go to Inbox for review. Published chat flows keep their configured choices, accepting replies such as “Details please!” and option numbers. See [runner settings](../DEPLOYMENT.md#sales-worker).
 
 ## HTTP API
 

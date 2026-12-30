@@ -15,7 +15,8 @@ vi.mock('@clerk/react', () => ({
   useClerk: () => ({ openUserProfile: vi.fn(), signOut: vi.fn() }),
 }))
 
-import { App, commentInboxPreview, Header, LandingHero, LoginChoices } from './App'
+import { App } from './Root'
+import { commentInboxPreview, Header, LandingHero, LoginChoices } from './App'
 
 describe('authentication controls', () => {
   beforeEach(() => {
@@ -78,8 +79,8 @@ describe('authentication controls', () => {
     const markup = renderToStaticMarkup(<App />)
 
     expect(markup).toContain('aria-label="Narrial workspace"')
-    expect(markup).toContain('No activity yet')
-    expect(markup).toContain('Latest automations')
+    expect(markup).not.toContain('No activity yet')
+    expect(markup).toContain('Loading dashboard data')
     expect(markup).not.toContain('Request a Demo')
   })
 })

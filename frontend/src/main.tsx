@@ -1,7 +1,7 @@
 import { ClerkProvider } from '@clerk/react'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { App } from './App'
+import { App } from './Root'
 import { getClerkPublishableKey } from './auth-config'
 import './styles.css'
 import './dashboard-home.css'

@@ -1,3 +1,20 @@
+export type InstagramContact = {
+  id: string
+  instagramId: string
+  username: string | null
+  firstSeenAt: string
+  lastSeenAt: string
+  comments: number
+  directMessages: number
+  linkOpens: number
+  sourceKind: 'COMMENT' | 'DM' | null
+  automationName: string | null
+  mediaId: string | null
+  mediaType: string | null
+  caption: string | null
+  permalink: string | null
+}
+
 export type PublishedAutomation = {
   id: string
   type: 'INCOMING_MESSAGE' | 'COMMENT_TO_DM'
@@ -87,6 +104,8 @@ export type SalesDecision = {
   intent: SalesIntent
   action: 'reply' | 'clarify' | 'recommend' | 'handoff' | 'no_reply'
   product_ids: string[]
+  /** IDs in the same order as the options shown to the shopper. */
+  offered_ids?: string[]
   fact_references: string[]
   reply_text: string
   reason_code: string

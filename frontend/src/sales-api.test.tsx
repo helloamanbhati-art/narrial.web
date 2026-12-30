@@ -1,21 +1,23 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import { salesApi } from './sales-api'
+import { ProductHome } from './ProductHome'
 import { SalesWorkspace } from './SalesWorkspace'
 
 const workspace = { id: '2a000000-0000-4000-8000-000000000001', name: 'Fixture shop', role: 'OWNER' as const }
 const getToken = async () => 'test-token'
 afterEach(() => vi.unstubAllGlobals())
 
-it('shows the contacts workspace without waiting for sales activity', () => {
+it('shows the contacts workspace while waiting for saved contacts', () => {
   const html = renderToStaticMarkup(<SalesWorkspace page="inbox" workspace={workspace} getToken={getToken} />)
   expect(html).toContain('<h1>Contacts</h1>')
   expect(html).toContain('Search contacts')
-  expect(html).toContain('@aman.bhati__')
+  expect(html).toContain('Loading contacts')
+  expect(html).not.toContain('class="contact-row"')
 })
 
 it('offers one consistent persisted-data range selector for Home and Stats', () => {
-  const html = renderToStaticMarkup(<SalesWorkspace page="stats" workspace={workspace} getToken={getToken} />)
+  const html = renderToStaticMarkup(<ProductHome initialPage="stats" getToken={getToken} />)
   expect(html).toContain('aria-label="Analytics date range"')
   expect(html).toContain('aria-pressed="true">7 days')
   expect(html).toContain('All time')

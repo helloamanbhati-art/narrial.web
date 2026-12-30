@@ -40,7 +40,7 @@ function Metric({ label, value, tone }: { label: string; value: number; tone: st
 }
 
 export function DashboardHome({ workspace, summary, range, onRangeChange, onPageChange, onNewAutomation, setup, loading, error, onRetry }: {
-  workspace: Workspace
+  workspace: Workspace | null
   summary?: DashboardSummary
   range: MetricRange
   onRangeChange: (range: MetricRange) => void
@@ -56,19 +56,19 @@ export function DashboardHome({ workspace, summary, range, onRangeChange, onPage
   const top = topAutomation(summary)
   const live = automations.filter(item => item.status === 'live').length
   const clickRate = latest?.clickRate == null ? '—' : `${latest.clickRate.toFixed(1)}%`
-  const accountName = workspace.name.trim() || 'narrial'
+  const accountName = workspace?.name.trim()
 
   return <>
     <header className="dash-topbar"><div><span>Home</span></div><button className="dash-primary" type="button" aria-haspopup="dialog" onClick={onNewAutomation}><Plus />New automation</button></header>
     <div className="dash-content">
-      <section className="dash-welcome"><div><p>Hi {accountName},</p><h1>{summary ? <>{live} {live === 1 ? 'automation is' : 'automations are'} working <span>for you.</span></> : 'Loading your workspace…'}</h1></div>
+      <section className="dash-welcome"><div>{accountName && <p>Hi {accountName},</p>}<h1>{summary ? <>{live} {live === 1 ? 'automation is' : 'automations are'} working <span>for you.</span></> : error ? 'Workspace data unavailable' : 'Loading your workspace…'}</h1></div>
         <div className="dash-ranges" aria-label="Analytics date range">{ranges.map(([value, label]) => <button type="button" aria-pressed={range === value} onClick={() => onRangeChange(value)} key={value}>{label}</button>)}</div>
       </section>
 
       {error && <div className="dash-data-error" role="alert"><span>{error}</span><button type="button" onClick={onRetry}>Try again</button></div>}
       {loading && !summary && <div className="dash-home-skeleton" role="status" aria-label="Loading dashboard data"><i /><i /><i /><i /></div>}
+      {setup}
       {summary && <>
-        {setup}
         <section className="dash-insights" aria-label="Dashboard insights">
           <article><header><small>Time saved this period · est.</small><span className="is-green"><Clock3 /></span></header><strong>{summary.timeSavedMinutes.toLocaleString()} <small>min</small></strong><div className="dash-empty-track" /><p>{summary.handled.toLocaleString()} successful {summary.handled === 1 ? 'reply' : 'replies'}</p></article>
           <article><header><small>Best time to post</small><span className="is-purple"><Sparkles /></span></header><strong className="dash-empty-value">Not enough data</strong><div className="dash-post-chart" /><p>Available after more customer activity</p></article>

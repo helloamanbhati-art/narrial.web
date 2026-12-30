@@ -15,6 +15,7 @@ import type { Database } from './db.js'
 import { generateDecision, openAiSalesModel } from './model.js'
 import { deliverSalesReply, processSalesInquiry } from './pipeline.js'
 import { recoverRecentComments, startCommentRunner } from './comment-runner.js'
+import { startDmRunner } from './dm-runner.js'
 import { purgeSalesData } from './retention.js'
 import { createSalesRoutes } from './routes.js'
 
@@ -70,6 +71,69 @@ it('handles stock, ambiguity, stale facts and guessed links safely', () => {
   expect(uncertain.action).toBe('clarify')
   expect(uncertain.reply_text).not.toContain('https://')
   expect(() => parseProduct({ ...product, url: 'https://127.0.0.1/internal' })).toThrow('public HTTPS')
+})
+
+it('resolves a list choice, then a short size answer, without losing the original price question', async () => {
+  const large = { ...reef.variants[0], sku: 'REEF-BLK-9', size: '9', price: 1450, url: 'https://shop.example.com/reef/9' }
+  const shop = { ...input, directMessage: true, catalog: [alternative, { ...reef, variants: [...reef.variants, large] }] }
+  const question = decide({ ...shop, text: 'Black price?', mapped: ['reef', 'bay'] })
+  expect(question).toMatchObject({ action: 'clarify', product_ids: ['bay', 'reef'] })
+  const sizes = decide({ ...shop, mapped: [], text: 'the second one', lastReply: question })
+  expect(sizes).toMatchObject({ action: 'clarify', reason_code: 'VARIANT_CLARIFICATION', intent: 'price', variant: { color: 'black' } })
+  expect(sizes.reply_text).toContain('8 / 9')
+  const final = await generateDecision({ ...shop, mapped: [], previous: 'reef', text: '9 pls', lastReply: sizes },
+    async () => { throw new Error('No model needed') })
+  expect(final).toMatchObject({ calls: 0, decision: { reason_code: 'VERIFIED_PRICE', variant: { size: '9', color: 'black' } } })
+  expect(final.decision.reply_text).toContain('₹1,450')
+  expect(final.decision.reply_text).toContain(large.url)
+  expect(decide({ ...shop, mapped: [], previous: 'reef', text: 'link?', lastReply: sizes, hasMedia: true }).action).toBe('clarify')
+})
+
+it('resolves only displayed recommendations using the current verified catalog', () => {
+  const listing = decide({ ...input, text: '1k tak koi aur hai?' })
+  expect(listing).toMatchObject({ action: 'recommend', offered_ids: ['bay'] })
+  const next = { ...input, mapped: [], lastReply: listing, text: 'first one link?' }
+  expect(decide(next).reply_text).toContain(alternative.url)
+  expect(decide({ ...next, catalog: [reef, { ...alternative, version: 2 }] }).action).toBe('clarify')
+  expect(decide({ ...next, text: 'third one link?' }).action).toBe('clarify')
+  expect(decide({ ...input, mapped: [], previous: 'reef', text: 'Bay price?' }).product_ids).toEqual(['bay'])
+  expect(decide({ ...input, mapped: [], previous: 'bay', text: 'Reef price?' }).action).toBe('clarify')
+})
+
+it('answers multiple questions with approved evidence and keeps shipping costs separate', () => {
+  const shop = { ...input, knowledge: { ...input.knowledge, policies: [...input.knowledge.policies,
+    { id: 'cod', kind: 'payment' as const, text: 'Cash on delivery is available.', version: 3 }] } }
+  const answer = decide({ ...shop, text: 'Price and stock? COD and shipping?' })
+  expect(answer.fact_references).toEqual(['reef:1', 'shipping:1', 'cod:3'])
+  expect(answer.reply_text).toContain('in stock for ₹1,250')
+  expect(answer.reply_text).toContain('Standard shipping is ₹80.')
+  expect(answer.reply_text).toContain('Cash on delivery is available.')
+  expect(decide({ ...shop, text: 'delivery cost?' }).reply_text).toBe('Standard shipping is ₹80.')
+  expect(decide({ ...shop, text: 'Cash on delivery?' }).fact_references).toEqual(['cod:3'])
+  expect(decide({ ...input, text: 'Price and COD?' }).reason_code).toBe('MISSING_POLICY')
+})
+
+it.each(['Where is my order?', 'Order kab aayega?', 'Payment failed', 'मेरा ऑर्डर कहाँ है?', 'I need a human'])('routes %s to the merchant', text => {
+  expect(decide({ ...input, text })).toMatchObject({ action: 'handoff', reply_text: '' })
+})
+
+it('handles Hindi sizes, conversational greetings and avoids keyword collisions', () => {
+  expect(decide({ ...input, text: 'काला साइज ८ मिलेगा?' })).toMatchObject({ reason_code: 'VERIFIED_STOCK', variant: { color: 'black', size: '8' } })
+  expect(decide({ ...input, text: 'sizes?' }).reply_text).toContain('8')
+  expect(decide({ ...input, directMessage: true, text: 'Hey 👋' }).reason_code).toBe('GREETING')
+  for (const text of ['hey', 'thanks!', 'postcode', 'this is a reorderable list']) expect(decide({ ...input, text }).action).toBe('no_reply')
+})
+
+it('answers verified prices without a model or usage lookup and enforces the limit for ambiguous messages', async () => {
+  const budget = vi.fn(async () => false)
+  const model = vi.fn(async () => { throw new Error('Unexpected model request') })
+  const price = await generateDecision(input, model, budget)
+  expect(price.decision.reason_code).toBe('VERIFIED_PRICE')
+  expect(price.decision.reply_text).toContain(purchase)
+  expect(budget).not.toHaveBeenCalled()
+  await generateDecision({ ...input, text: 'Might I find out if your shop could help me get this pair?' }, model, budget)
+  expect(budget).toHaveBeenCalledOnce()
+  expect(model).not.toHaveBeenCalled()
 })
 
 it('validates structured model choices against the server-rendered facts and handles failures', async () => {
@@ -160,8 +224,9 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   const routes = createSalesRoutes({ ...delivery, authorizer, identityResolver, connections, aiConfigured: true,
     meta: { prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: vi.fn(), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
       mediaType: 'VIDEO', permalink: 'https://www.instagram.com/reel/example/', publishedAt: commentTime }] }) } })
+  const wake = { DM: { notify: vi.fn() }, COMMENT: { notify: vi.fn() } }
   const server = createApiServer({ identityResolver, instagramAuthorization: { authorize: vi.fn() },
-    sales: routes, salesLinks: db, instagramWebhook: { db, config } })
+    sales: routes, salesLinks: db, instagramWebhook: { db, config, wake } })
   try {
     await new Promise<void>((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject))
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -182,7 +247,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     const start = Date.now() - 60_000
     const comment = (id = '17900000000000001', accountId = account, instant = start) => ({ object: 'instagram', entry: [{
       id: accountId, time: Math.floor(instant / 1000), changes: [{ field: 'comments', value: {
-        comment_id: id, from: { id: customer, username: 'test-customer' }, text: commentText, media: { id: commentMedia, media_product_type: 'REELS' },
+        comment_id: id, from: { id: customer, username: 'test.customer' }, text: commentText, media: { id: commentMedia, media_product_type: 'REELS' },
       } }] }] })
     const dm = (id: string, text: string, timestamp: number, recipient = account) => ({ object: 'instagram', entry: [{ id: account,
       messaging: [{ sender: { id: customer }, recipient: { id: recipient }, timestamp, message: { mid: id, text } }] }] })
@@ -200,6 +265,8 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     await json(await webhook(comment('17900000000000007', '17222222')))
     await json(await webhook(dm('bad-recipient', 'Price?', start, '17222222')))
     expect(await processSalesInquiry(db)).toBe(false)
+    expect(wake.DM.notify).not.toHaveBeenCalled()
+    expect(wake.COMMENT.notify).not.toHaveBeenCalled()
     await json(await webhook(comment()))
     await json(await webhook(comment()))
     await json(await api('automation', { enabled: true }))
@@ -226,14 +293,25 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect((await fetch(base + '/api/sales-links/00000000-0000-4000-8000-000000000000', { redirect: 'manual' })).status).toBe(404)
     expect(await json(await api('summary', undefined, other, 'other'))).toMatchObject({ linkOpens: 0, clickRate: null })
     await json(await webhook(dm('followup', 'What about black?', start + 1000)))
+    await json(await webhook(dm('followup', 'What about black?', start + 1000)))
+    expect(wake.DM.notify).toHaveBeenCalledTimes(1)
     await processSalesInquiry(db)
     await deliverSalesReply(delivery)
     expect(posts[1][1]).toMatchObject({ recipient: { id: customer }, message: { text: expect.stringContaining('black') } })
     expect(posts[1][1].message.text).toContain('Reef sandal')
     const [thread] = await json<{id: string}[]>(await api('conversations'))
+    expect((await api('contacts', undefined, other)).status).toBe(404)
+    expect(await json(await api('contacts', undefined, other, 'other'))).toEqual([])
+    expect(await json(await api('contacts'))).toMatchObject([{
+      instagramId: customer, username: 'test.customer', sourceKind: 'COMMENT', mediaId: media,
+      permalink: 'https://www.instagram.com/reel/example/', automationName: null,
+      comments: 1, directMessages: 1, linkOpens: 2, lastSeenAt: new Date(start + 1000).toISOString(),
+    }])
     const detail = await json<{ messages: {state:string;delivery:string}[]; evidence: {name:string}[] }>(await api(`conversations/${thread.id}`))
     expect(detail.messages.map(message => message.delivery)).toEqual(['SENT','SENT'])
     expect(detail.evidence[0].name).toBe('Reef sandal')
+    expect((await api('queue', undefined, other)).status).toBe(404)
+    expect(await json(await api('queue'))).toMatchObject({ contactCount: 1, queue: { pending: 0, processing: 0, failed: 0 } })
     expect(await json(await api('summary?range=24h'))).toMatchObject({
       handled: 2,
       links: 1,
@@ -315,6 +393,19 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect(callModel).toHaveBeenCalledTimes(1)
     expect(posts.at(-1)?.[1]).toMatchObject({ recipient: { id: customer }, message: { text: expect.stringContaining('/api/sales-links/') } })
     expect(await json(await api('summary'))).toMatchObject({ aiCalls: 1, aiTokens: 131 })
+    // API-only deployment: a burst of DMs produces one grounded response.
+    const beforeBurst = posts.length
+    await json(await webhook(dm('split-name', 'Reef sandal', start + 8100)))
+    await json(await webhook(dm('split-color', 'black', start + 8200)))
+    await json(await webhook(dm('split-price', 'price and shipping?', start + 8300)))
+    expect(await processSalesInquiry(db, undefined, new Set(['99999']))).toBe(false)
+    const stopDms = startDmRunner(delivery)
+    try {
+      await vi.waitFor(() => expect(posts).toHaveLength(beforeBurst + 1), { timeout: 5000 })
+    } finally { await stopDms?.() }
+    expect(posts.at(-1)?.[1].message.text).toContain('₹1,350')
+    expect(posts.at(-1)?.[1].message.text).toContain('Standard shipping is ₹80.')
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(false)
     await pg.query(`insert into contacts (workspace_id,connection_id,external_user_id,first_seen_at,last_seen_at)
       values ($1,$2,'legacy-fixture',now()-interval '500 days',now()-interval '500 days')`, [workspace, connection])
     await pg.query(`update webhook_receipts set expires_at=now()-interval '1 day' where workspace_id=$1`, [workspace])
@@ -322,6 +413,9 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect(await json(await api('summary'))).toMatchObject({ handled: 0, linkOpens: 0, clickRate: null })
     expect((await click()).status).toBe(404)
     expect((await pg.query(`select external_user_id from contacts where external_user_id='legacy-fixture'`)).rows).toHaveLength(1)
+    expect(await json(await api('contacts'))).toContainEqual(expect.objectContaining({
+      instagramId: 'legacy-fixture', sourceKind: null, mediaId: null, comments: 0, directMessages: 0, linkOpens: 0,
+    }))
     await json(await webhook(comment()))
     expect(await processSalesInquiry(db)).toBe(false)
 
@@ -335,6 +429,10 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     }))
     const list = async () => json(await api('chat-automations?range=7d'))
     expect(await list()).toEqual([])
+    failSubscription = true
+    expect((await api(`chat-automations/${chat.id}/publish`, { version: chat.version })).status).toBe(502)
+    expect(await list()).toEqual([])
+    failSubscription = false
     const publication = await json<{version: number}>(await api(`chat-automations/${chat.id}/publish`, { version: chat.version }))
     expect(await json(await api('chat-automations/draft'))).toBeNull()
     expect(await json(await api('chat-automations', undefined, other, 'other'))).toEqual([])
@@ -349,12 +447,17 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     await json(await webhook(dm('chat-paused', 'hello', start + 9000)))
     await json(await api(`chat-automations/${chat.id}/pause`, {}))
     expect(await list()).toMatchObject([{ status: 'paused', name: 'Store welcome', trigger: { keywords: ['hello'] }, hits: 1, replies: 0 }])
+    expect(await json(await api('contacts'))).toContainEqual(expect.objectContaining({
+      instagramId: customer, sourceKind: 'DM', automationName: 'Store welcome', mediaId: null,
+    }))
     await deliverSalesReply(delivery)
     expect(posts).toHaveLength(beforeChat)
 
     await json(await api(`chat-automations/${chat.id}/resume`, {}))
     await json(await webhook(dm('chat-welcome', 'hello', start + 10_000)))
-    await deliverSalesReply(delivery)
+    expect(await deliverSalesReply(delivery, 'comment')).toBe(false)
+    expect(await deliverSalesReply({ ...delivery, accounts: new Set(['99999']) }, 'dm')).toBe(false)
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(true)
     expect(posts.at(-1)?.[1].message.text).toContain('Welcome!')
     await json(await webhook(dm('chat-shop', 'Shop', start + 11_000)))
     await deliverSalesReply(delivery)
@@ -409,8 +512,10 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     await json(await api(publish, all))
     commentMedia = media
     const beforeComments = posts.length
+    expect(wake.COMMENT.notify).not.toHaveBeenCalled()
     await notify('103')
     await notify('103')
+    expect(wake.COMMENT.notify).toHaveBeenCalledTimes(1)
     await deliverSalesReply(delivery)
     expect(posts.at(-1)?.[1]).toMatchObject({ recipient: { comment_id: '103' }, message: { text: `See our store\nView details: ${purchase}` } })
     expect(publicReplies).toHaveLength(0)
@@ -428,6 +533,9 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     await json(await webhook(milliseconds))
     await deliverSalesReply(delivery)
     expect(publicReplies[1]).toMatchObject({ path: expect.stringMatching(/\/104\/replies$/), message: 'Thanks!' })
+    expect(await json(await api('contacts'))).toContainEqual(expect.objectContaining({
+      instagramId: customer, sourceKind: 'COMMENT', automationName: specific.name, mediaId: media, comments: 4,
+    }))
     expect(posts).toHaveLength(beforeComments + 1)
     expect(await json(await api('automations'))).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: all.id, type: 'COMMENT_TO_DM', mediaId: null, hits: 1, replies: 1 }),
@@ -464,11 +572,11 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect(await recoverRecentComments(delivery)).toBe(0)
     expect(await list()).toContainEqual(expect.objectContaining({ id: specific.id, commentDelivery: 'queued' }))
     await notify('108')
-    expect(await deliverSalesReply(delivery, true)).toBe(true)
+    expect(await deliverSalesReply(delivery, 'comment')).toBe(true)
     expect(posts.at(-1)?.[1].recipient.comment_id).toBe('108')
-    expect(await deliverSalesReply(delivery, true)).toBe(true)
+    expect(await deliverSalesReply(delivery, 'comment')).toBe(true)
     expect(publicReplies.at(-1)?.path).toMatch(/\/108\/replies$/)
-    expect(await deliverSalesReply(delivery, true)).toBe(false)
+    expect(await deliverSalesReply(delivery, 'comment')).toBe(false)
     expect((await pg.query("select external_event_id from webhook_receipts where not signature_valid")).rows)
       .toEqual([{ external_event_id: '108' }])
     // All posts mode recovers a comment from a different feed post.

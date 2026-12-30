@@ -7,7 +7,7 @@ describe('Narrial stats screen', () => {
     const markup = renderToStaticMarkup(<ProductHome initialPage="stats" />)
 
     expect(markup).toContain('<h1>Stats</h1>')
-    expect(markup).toContain('aria-pressed="true">24 hours')
+    expect(markup).toContain('aria-pressed="true">7 days')
     expect(markup).toContain('Messages')
     expect(markup).toContain('New contacts')
     expect(markup).toContain('DMs vs clicks')

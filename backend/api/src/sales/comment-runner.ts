@@ -1,3 +1,4 @@
+import { QueueWake } from './queue-wake.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { matchesComment, type CommentAutomation } from '@narrial/contracts'
 import { canSend, type SendingAccount } from '../automations/chat-automations.js'
@@ -63,24 +64,25 @@ export async function recoverRecentComments({ db, meta, accounts, encryptionKey 
   return matches
 }
 
-// Node services only. The API handles just published comment jobs. The full
+// Node services only. This runner handles just published comment jobs. The full
 // sales worker can also claim them safely via FOR UPDATE SKIP LOCKED.
-export function startCommentRunner(options: Options, embedded = true) {
+export function startCommentRunner(options: Options, embedded = true, wake = new QueueWake()) {
   if (!options.accounts.size) return
   const controller = new AbortController()
   const { signal } = controller
-  async function loop(stage: string, interval: number, task: () => Promise<unknown>) {
+  async function loop(stage: string, interval: number | QueueWake, task: () => Promise<unknown>) {
     while (!signal.aborted) {
       try {
         if (await task() === true) continue
       } catch (error) { report(stage, error) }
-      await sleep(interval, undefined, { signal }).catch(() => undefined)
+      if (typeof interval !== 'number') await interval.wait(signal)
+      else await sleep(interval, undefined, { signal }).catch(() => undefined)
     }
   }
   let cycle = 0
   const jobs = [loop('sync', 90_000, () => recoverRecentComments(options, cycle++, signal))]
   if (embedded) {
-    jobs.push(loop('delivery', 1500, () => deliverSalesReply(options, true)))
+    jobs.push(loop('delivery', wake, () => deliverSalesReply(options, 'comment')))
     jobs.push(loop('recovery', 60_000, () => recoverSalesClaims(options.db, options.accounts)))
   }
   return async () => {

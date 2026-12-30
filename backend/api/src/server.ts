@@ -10,7 +10,7 @@ import { MetaProviderError, type MetaProviderDiagnostics } from './meta/meta-cli
 import type { MetaConfig } from './meta/config.js'
 import type { Database } from './sales/db.js'
 import type { createSalesRoutes } from './sales/routes.js'
-import { acceptWebhook, readBody, webhookChallenge } from './sales/webhook.js'
+import { acceptWebhook, readBody, webhookChallenge, type QueueSignals } from './sales/webhook.js'
 import { openSalesLink } from './sales/tracked-links.js'
 
 export type ApiErrorEvent = Readonly<{
@@ -30,7 +30,7 @@ type ApiDependencies = Readonly<{
   errorLogger?: ApiErrorLogger
   sales?: ReturnType<typeof createSalesRoutes>
   salesLinks?: Database
-  instagramWebhook?: { db: Database; config: MetaConfig }
+  instagramWebhook?: { db: Database; config: MetaConfig; wake?: QueueSignals }
 }>
 
 export function createApiRequestHandler(dependencies?: ApiDependencies) {
@@ -91,7 +91,7 @@ export function createApiRequestHandler(dependencies?: ApiDependencies) {
       }
       if (request.method === 'POST') {
         try {
-          await acceptWebhook(db, config, request.headers['x-hub-signature-256'], await readBody(request, 2_000_000))
+          await acceptWebhook(db, config, request.headers['x-hub-signature-256'], await readBody(request, 2_000_000), dependencies.instagramWebhook.wake)
           response.writeHead(200).end(JSON.stringify({ data: null }))
         } catch (error) {
           const status = getSafeStatus(error)

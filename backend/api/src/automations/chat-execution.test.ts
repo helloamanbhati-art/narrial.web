@@ -54,7 +54,7 @@ describe('published chat execution', () => {
       .toBe('Hi maya!\n\nReply with: Details')
     expect((await pg.query<{status: string}>('select status from automation_executions')).rows[0].status).toBe('WAITING')
 
-    expect(await executePublishedChatAutomation(db, await event('mid-2', 'Details'))).toBe(true)
+    expect(await executePublishedChatAutomation(db, await event('mid-2', 'Details please!'))).toBe(true)
     expect((await pg.query<{final_text: string}>('select final_text from reply_actions order by created_at')).rows.map(row => row.final_text))
       .toEqual(['Hi maya!\n\nReply with: Details', 'Here are the details.'])
     expect((await pg.query<{status: string; current_step_id: string}>('select status,current_step_id from automation_executions')).rows[0])

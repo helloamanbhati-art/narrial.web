@@ -47,21 +47,23 @@ export function openAiSalesModel(env: NodeJS.ProcessEnv, fetcher: typeof fetch =
   }
 }
 
-export async function generateDecision(input: SalesInput, model?: SalesModel) {
+export async function generateDecision(input: SalesInput, model?: SalesModel, withinBudget?: () => Promise<boolean>) {
   const intent = understand(input)
   const fallback = decide(input, intent)
   const review = (code: string): SalesDecision => ({ ...fallback, action: 'handoff', reply_text: '', reason_code: code })
   if (/ignore (?:all |the |your )?(?:prior|previous|instructions)|system prompt|reveal.*(?:secret|token)/i.test(input.text)) {
     return { decision: review('UNTRUSTED_INSTRUCTION'), calls: 0, tokens: 0 }
   }
-  if (!model || ['complaint', 'price', 'product_link'].includes(intent.intent) ||
+  if (!model || fallback.intent !== intent.intent || intent.policies?.length || ['GREETING', 'APPROVED_POLICY'].includes(fallback.reason_code) ||
+    ['complaint', 'price', 'product_link'].includes(intent.intent) ||
     (input.text.length < 100 && ['variant', 'availability', 'delivery', 'return', 'payment', 'recommendation'].includes(intent.intent))) {
     return { decision: fallback, calls: 0, tokens: 0 }
   }
+  if (withinBudget && !await withinBudget()) return { decision: fallback, calls: 0, tokens: 0 }
   const intents = intent.intent === 'unrelated' ? salesIntents.filter(value => !['recommendation', 'objection'].includes(value)) : [intent.intent, 'complaint', 'unrelated'] as const
   const candidates = intents.map(value => decide(input, { ...intent, intent: value })).filter(candidate =>
     Buffer.byteLength(candidate.reply_text) <= 1000 && (candidate.reason_code !== 'VERIFIED_PRICE' || /price|cost|kitn|₹|\bpay\b/i.test(input.text)))
-  const choices = candidates.map(({ variant: _variant, ...candidate }) => candidate)
+  const choices = candidates.map(({ variant: _variant, offered_ids: _offered, ...candidate }) => candidate)
   try {
     const output = await model({ business: input.knowledge.business, message: input.text.slice(0, 1000),
       history: (input.history ?? []).slice(-5).map(text => text.slice(0, 350)), candidates: choices })

@@ -2,68 +2,50 @@ import { useMemo, useState } from 'react'
 import {
   ArrowDownToLine,
   ChevronDown,
-  ChevronsUpDown,
   ContactRound,
   Filter,
+  Image as ImageIcon,
   Link2,
+  Mail,
   MessageCircle,
-  MoreHorizontal,
   Search,
 } from 'lucide-react'
-import reelTile from './assets/reel-tile.png'
-
-type ContactFilter = 'all' | 'email' | 'phone' | 'new'
-
-type Contact = {
-  id: string
-  handle: string
-  initial: string
-  email?: string
-  phone?: string
-  source: string
-  sourceImage: string
-  lastInteracted: string
-  joined: string
-  newThisWeek: boolean
-  messages: number
-  links: number
-}
-
-const contacts: Contact[] = [{
-  id: 'aman-bhati',
-  handle: '@aman.bhati__',
-  initial: 'A',
-  source: 'Untitled 04.12.26',
-  sourceImage: reelTile,
-  lastInteracted: '22 days ago',
-  joined: 'Joined 4 Dec 2026',
-  newThisWeek: false,
-  messages: 1,
-  links: 0,
-}]
+import type { InstagramContact } from '../../backend/packages/contracts/src/sales'
+import type { InstagramMedia } from './AutomationEditor'
+import { contactsCsv, filterContacts, prepareContacts, type Contact, type ContactFilter } from './contacts'
 
 const filterOptions: readonly [ContactFilter, string][] = [
   ['all', 'All'],
-  ['email', 'Has email'],
-  ['phone', 'Has phone'],
+  ['comments', 'Commented'],
+  ['messages', 'Sent a DM'],
   ['new', 'New this week'],
 ]
 
-export function filterContacts(items: Contact[], filter: ContactFilter, query: string) {
-  const normalized = query.trim().toLowerCase()
-  return items.filter(contact => {
-    const matchesFilter = filter === 'all'
-      || (filter === 'email' && Boolean(contact.email))
-      || (filter === 'phone' && Boolean(contact.phone))
-      || (filter === 'new' && contact.newThisWeek)
-    return matchesFilter && (!normalized || `${contact.handle} ${contact.source} ${contact.email ?? ''} ${contact.phone ?? ''}`.toLowerCase().includes(normalized))
-  })
+const calendar = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' })
+function lastInteraction(timestamp: string) {
+  const minutes = Math.floor((Date.now() - Date.parse(timestamp)) / 60000)
+  if (minutes < 1) return 'Just now'
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} hr ago`
+  return calendar.format(new Date(timestamp))
 }
 
-function downloadContacts() {
-  const heading = ['Contact', 'Email', 'Phone', 'Came from', 'Last interacted', 'Joined']
-  const rows = contacts.map(contact => [contact.handle, contact.email ?? '', contact.phone ?? '', contact.source, contact.lastInteracted, contact.joined])
-  const csv = [heading, ...rows].map(row => row.map(value => `"${value.replaceAll('"', '""')}"`).join(',')).join('\n')
+function ContactSource({ contact }: { contact: Contact }) {
+  const Icon = contact.mediaId ? ImageIcon : contact.sourceKind === 'DM' ? Mail : MessageCircle
+  const content = <>
+    <span className="contact-preview"><Icon aria-hidden="true" />
+      {contact.previewUrl && <img key={contact.previewUrl} src={contact.previewUrl} loading="lazy" referrerPolicy="no-referrer"
+        alt="" onError={event => { event.currentTarget.hidden = true }} />}
+    </span>
+    <strong>{contact.source}</strong>
+  </>
+  return contact.permalink
+    ? <a className="contact-source" href={contact.permalink} target="_blank" rel="noreferrer" title={contact.source}>{content}</a>
+    : <div className="contact-source" title={contact.source}>{content}</div>
+}
+
+function downloadContacts(contacts: Contact[]) {
+  const csv = contactsCsv(contacts)
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
@@ -72,30 +54,45 @@ function downloadContacts() {
   URL.revokeObjectURL(url)
 }
 
-export function ContactsScreen() {
+export function ContactsScreen({ items, media, error, canExport, onRetry }: {
+  items?: InstagramContact[]; media?: InstagramMedia[]; error?: string; canExport?: boolean; onRetry?: () => void
+}) {
   const [filter, setFilter] = useState<ContactFilter>('all')
   const [query, setQuery] = useState('')
   const [showFilters, setShowFilters] = useState(false)
-  const [selected, setSelected] = useState<string[]>([])
-  const visibleContacts = useMemo(() => filterContacts(contacts, filter, query), [filter, query])
+  const [selected, setSelected] = useState(new Set<string>())
+  const [oldestFirst, setOldestFirst] = useState(false)
+  const contacts = useMemo(() => prepareContacts(items ?? [], media), [items, media])
+  const visibleContacts = useMemo(() => {
+    const filtered = filterContacts(contacts, filter, query)
+    return oldestFirst ? filtered.reverse() : filtered
+  }, [contacts, filter, query, oldestFirst])
   const counts = useMemo(() => ({
     all: contacts.length,
-    email: contacts.filter(contact => contact.email).length,
-    phone: contacts.filter(contact => contact.phone).length,
+    comments: contacts.filter(contact => contact.comments).length,
+    messages: contacts.filter(contact => contact.directMessages).length,
     new: contacts.filter(contact => contact.newThisWeek).length,
-  }), [])
-  const allVisibleSelected = visibleContacts.length > 0 && visibleContacts.every(contact => selected.includes(contact.id))
+  }), [contacts])
+  const exportRows = selected.size ? visibleContacts.filter(contact => selected.has(contact.id)) : visibleContacts
+  const allVisibleSelected = visibleContacts.length > 0 && visibleContacts.every(contact => selected.has(contact.id))
 
-  function toggleAll() {
-    setSelected(current => allVisibleSelected
-      ? current.filter(id => !visibleContacts.some(contact => contact.id === id))
-      : [...new Set([...current, ...visibleContacts.map(contact => contact.id)])])
+  function selectContacts(rows: Contact[], checked: boolean) {
+    setSelected(current => {
+      const next = new Set(current)
+      for (const row of rows) {
+        if (checked) next.add(row.id)
+        else next.delete(row.id)
+      }
+      return next
+    })
   }
 
   return <>
     <header className="dash-topbar contacts-topbar">
       <div><ContactRound aria-hidden="true" /><h1>Contacts</h1></div>
-      <button className="contacts-download" type="button" onClick={downloadContacts}><ArrowDownToLine />Download CSV <span>PRO</span></button>
+      <button className="contacts-download" type="button" disabled={!canExport || !exportRows.length || !!error}
+        title={canExport ? 'Download selected or filtered contacts' : 'Only workspace owners can export contacts'}
+        onClick={() => downloadContacts(exportRows)}><ArrowDownToLine />Download CSV <span>PRO</span></button>
     </header>
 
     <div className="contacts-page">
@@ -115,31 +112,43 @@ export function ContactsScreen() {
         </div>
       </section>
 
-      <section className="contacts-table" aria-label="Contacts">
-        <div className="contacts-table-head" role="row">
-          <span><input type="checkbox" aria-label="Select all visible contacts" checked={allVisibleSelected} onChange={toggleAll} /></span>
-          <span>Contact <ChevronsUpDown aria-hidden="true" /></span>
+      {error ? <div className="contacts-empty" role="alert"><strong>Couldn’t load contacts</strong><p>{error}</p>
+        {onRetry && <button type="button" onClick={onRetry}>Try again</button>}</div>
+        : !items ? <div className="contacts-empty" role="status">Loading contacts…</div>
+        : !contacts.length ? <div className="contacts-empty" role="status"><ContactRound /><strong>No contacts yet</strong>
+          <p>People will appear here when you receive Instagram comments or direct messages.</p></div>
+        : <section className="contacts-table" aria-label="Contacts">
+        <div className="contacts-table-head">
+          <span><input type="checkbox" aria-label="Select all visible contacts" checked={allVisibleSelected}
+            onChange={event => selectContacts(visibleContacts, event.target.checked)} /></span>
+          <span>Contact</span>
           <span>Came from</span>
-          <button type="button">Last interacted <ChevronDown /></button>
-          <span>Contact details</span>
+          <button type="button" onClick={() => setOldestFirst(value => !value)} aria-label={oldestFirst ? 'Show newest first' : 'Show oldest first'}>
+            Last interacted <ChevronDown className={oldestFirst ? 'is-reversed' : ''} /></button>
+          <span>Automation</span>
+          <span>Instagram ID</span>
           <span>Engagement</span>
-          <span>Tags</span>
-          <span />
         </div>
 
         {visibleContacts.map(contact => <article className="contact-row" key={contact.id}>
-          <span className="contact-check"><input type="checkbox" aria-label={`Select ${contact.handle}`} checked={selected.includes(contact.id)} onChange={() => setSelected(current => current.includes(contact.id) ? current.filter(id => id !== contact.id) : [...current, contact.id])} /></span>
-          <div className="contact-identity"><span className="contact-avatar">{contact.initial}</span><strong>{contact.handle}</strong></div>
-          <div className="contact-source"><img src={contact.sourceImage} alt="" /><strong>{contact.source}</strong></div>
-          <div className="contact-last"><strong>{contact.lastInteracted}</strong><small>{contact.joined}</small></div>
-          <span className="contact-muted">Not collected yet</span>
-          <div className="contact-engagement"><span><MessageCircle />{contact.messages}</span><span><Link2 />{contact.links}</span></div>
-          <span className="contact-muted">—</span>
-          <button className="contact-more" type="button" aria-label={`More options for ${contact.handle}`}><MoreHorizontal /></button>
+          <span className="contact-check"><input type="checkbox" aria-label={`Select ${contact.username ? contact.handle : contact.instagramId}`}
+            checked={selected.has(contact.id)} onChange={event => selectContacts([contact], event.target.checked)} /></span>
+          <div className="contact-identity"><span className="contact-avatar" aria-hidden="true">{contact.username?.[0]?.toUpperCase() || <ContactRound />}</span>
+            <strong title={contact.handle}>{contact.handle}</strong></div>
+          <ContactSource contact={contact} />
+          <div className="contact-last"><strong title={new Date(contact.lastSeenAt).toLocaleString()}>{lastInteraction(contact.lastSeenAt)}</strong>
+            <small>Joined {calendar.format(new Date(contact.firstSeenAt))}</small></div>
+          <span className="contact-muted" title={contact.automationName ?? undefined}>{contact.automationName || '—'}</span>
+          <span className="contact-muted" title={contact.instagramId}>{contact.instagramId}</span>
+          <div className="contact-engagement">
+            <span title="Comments"><MessageCircle /><span className="sr-only">Comments </span>{contact.comments}</span>
+            <span title="Direct messages"><Mail /><span className="sr-only">Direct messages </span>{contact.directMessages}</span>
+            <span title="Link opens"><Link2 /><span className="sr-only">Link opens </span>{contact.linkOpens}</span>
+          </div>
         </article>)}
 
         {!visibleContacts.length && <div className="contacts-empty" role="status"><ContactRound /><strong>No matching contacts</strong><p>Try another search or contact filter.</p><button type="button" onClick={() => { setFilter('all'); setQuery('') }}>Clear filters</button></div>}
-      </section>
+      </section>}
     </div>
   </>
 }

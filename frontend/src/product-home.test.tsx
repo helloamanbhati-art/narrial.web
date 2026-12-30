@@ -21,27 +21,28 @@ describe('Narrial product home', () => {
       .toContain('role="alert">Unable to disconnect Instagram.')
   })
 
-  it('renders an empty dashboard without fabricated activity', () => {
+  it('waits for persisted data before reporting activity or connection status', () => {
     const markup = renderToStaticMarkup(<ProductHome />)
 
     expect(markup).toContain('aria-label="Narrial workspace"')
     expect(markup).toContain('aria-label="Workspace navigation"')
-    expect(markup).toContain('No activity yet')
+    expect(markup).toContain('Loading dashboard data')
     expect(markup).toContain('New automation')
-    expect(markup).toContain('Connect Instagram')
-    expect(markup).toContain('Latest automations')
-    expect(markup).toContain('Performance')
-    expect(markup).toContain('No automations yet')
+    expect(markup).not.toContain('Connect Instagram')
+    expect(markup).not.toContain('No account connected')
+    expect(markup).not.toContain('No activity yet')
+    expect(markup).not.toContain('0 min')
+    expect(markup).not.toContain('No automations yet')
     expect(markup).not.toContain('Untitled 04.12.26')
     expect(markup).toContain('aria-pressed="true">7 days')
   })
 
-  it('labels icon-only controls and charts for assistive technology', () => {
+  it('labels icon-only controls and loading state for assistive technology', () => {
     const markup = renderToStaticMarkup(<ProductHome />)
 
     expect(markup).toContain('aria-label="Open navigation"')
     expect(markup).toContain('aria-label="Collapse sidebar"')
-    expect(markup).toContain('aria-label="DMs sent trend: no activity"')
+    expect(markup).toContain('role="status" aria-label="Loading dashboard data"')
   })
 
   it('shows AI Agents as coming soon and prevents navigation', () => {

@@ -7,6 +7,7 @@ import type { InstagramConnectionStore } from '../meta/connection-store.js'
 import { MetaProviderError, type createMetaClient } from '../meta/meta-client.js'
 import { decryptAccessToken } from '../meta/token-encryption.js'
 import { catalog, inputText, knowledge, saveKnowledge, saveProduct } from './catalog.js'
+import { instagramContacts } from './contacts.js'
 import { audit, igId, object, problem, transaction, uuid, type Database } from './db.js'
 import { decide } from './decision.js'
 import { loadSalesInput, queueSalesReply, validEditedReply } from './pipeline.js'
@@ -24,6 +25,25 @@ import {
   setChatAutomationStatus,
   simulateChatAutomation,
 } from '../automations/chat-automations.js'
+
+type QueueTotals = { contactCount: number; pending: number; processing: number; failed: number; review: number }
+
+const queueColumns = `
+  (select count(*)::int from contacts where workspace_id=$1) as "contactCount",
+  (select count(*)::int from sales_inquiries where workspace_id=$1 and state='REVIEW') as review,
+  count(*) filter (where state in ('PENDING','RETRYABLE_FAILURE'))::int as pending,
+  count(*) filter (where state='CLAIMED')::int as processing,
+  count(*) filter (where state in ('PERMANENT_FAILURE','UNKNOWN'))::int as failed
+  from reply_actions where workspace_id=$1
+    and state in ('PENDING','RETRYABLE_FAILURE','CLAIMED','PERMANENT_FAILURE','UNKNOWN')`
+
+function queueStatus(row: QueueTotals) {
+  return {
+    contactCount: row.contactCount,
+    queue: { pending: row.pending + row.review, processing: row.processing, failed: row.failed },
+    lastUpdated: new Date().toISOString(),
+  }
+}
 
 const metricRanges = {
   '24h': 24 * 60 * 60 * 1000,
@@ -49,6 +69,22 @@ export function createSalesRoutes(options: {
   aiConfigured: boolean
 }) {
   const { db } = options
+  async function subscribeMessages(workspace: string, account?: string) {
+    const connection = await options.connections.get(workspace)
+    if (!connection?.encryptedToken || connection.status.state !== 'ACTIVE' ||
+      (account && connection.status.externalAccountId !== account) || !options.accounts.has(connection.status.externalAccountId)) {
+      problem(409, 'INSTAGRAM_CONNECTION_REQUIRED', 'Reconnect the approved Instagram account.')
+    }
+    try {
+      const token = decryptAccessToken(connection.encryptedToken, options.encryptionKey)
+      await options.meta.prepareCommentAutomation(connection.status.externalAccountId, null, token)
+    } catch (error) {
+      if (!(error instanceof MetaProviderError) || error.diagnostics.metaErrorCode === 190) {
+        problem(409, 'INSTAGRAM_CONNECTION_REQUIRED', 'Reconnect Instagram to refresh messaging access.')
+      }
+      problem(502, 'SUBSCRIPTION_FAILED', 'Instagram could not enable message notifications. Check the Meta webhook configuration.')
+    }
+  }
   async function readiness(workspace: string) {
     const { rows: [row] } = await db.query<{ enabled: boolean; account: string | null; state: string | null; scopes: string[] | null;
       expires: Date | null; credentials: boolean; webhookReceived: boolean; productReady: boolean }>(`select w.is_automation_enabled as enabled,
@@ -56,7 +92,7 @@ export function createSalesRoutes(options: {
       (k.connection_id is not null) as credentials,
       exists(select 1 from sales_conversations s join sales_inquiries i on (s.workspace_id,s.id)=(i.workspace_id,i.conversation_id)
         join webhook_receipts r on (r.workspace_id,r.id)=(i.workspace_id,i.receipt_id)
-        where s.workspace_id=w.id and s.account_id=c.external_account_id and i.kind='COMMENT' and r.signature_valid) as "webhookReceived",
+        where s.workspace_id=w.id and s.account_id=c.external_account_id and i.kind in ('COMMENT','DM') and r.signature_valid) as "webhookReceived",
       exists(select 1 from media_products m join catalog_products p on (p.workspace_id,p.id)=(m.workspace_id,m.product_id)
         join media_items ig on (ig.workspace_id,ig.id)=(m.workspace_id,m.media_id)
         where m.workspace_id=w.id and ig.connection_id=c.id and m.account_id=c.external_account_id
@@ -68,7 +104,7 @@ export function createSalesRoutes(options: {
     if (!row.account || row.state !== 'ACTIVE' || !row.credentials || (row.expires && +row.expires <= Date.now())) missing.push('Connect or reauthorize Instagram.')
     if (!salesScopes.every(scope => row.scopes?.includes(scope))) missing.push('Grant Instagram profile, comments and messaging permissions.')
     if (!row.productReady) missing.push('Verify a product with a price and stock status and map it to media.')
-    if (!row.webhookReceived) missing.push('Confirm webhook delivery by receiving a tester comment.')
+    if (!row.webhookReceived) missing.push('Confirm webhook delivery by receiving a tester DM or comment.')
     if (!row.account || !options.accounts.has(row.account)) missing.push('Sending requires an operator-approved Instagram test account.')
     return { enabled: row.enabled, ready: !missing.length, missing, aiConfigured: options.aiConfigured }
   }
@@ -179,14 +215,18 @@ export function createSalesRoutes(options: {
         await authorize('POLICY_READ')
         return getChatAutomation(db, workspace, chatAutomation[1])
       }
+      if (path === 'queue') {
+        await authorize('METRICS_READ')
+        const { rows: [totals] } = await db.query<QueueTotals>(`select ${queueColumns}`, [workspace])
+        return queueStatus(totals)
+      }
       if (path === 'summary') {
         await authorize('METRICS_READ')
         const { range, cutoff } = metricCutoff(url.searchParams.get('range'))
-        const { rows: [summary] } = await db.query<{
-          handled: number; links: number; commentReplies: number; directMessages: number; newContacts: number; contactCount: number
+        const totals = db.query<QueueTotals & {
+          handled: number; links: number; commentReplies: number; directMessages: number; newContacts: number
           attention: number; missingKnowledge: number; aiCalls: number; aiTokens: number
           trackedMessages: number; clickedMessages: number; linkOpens: number; timeSavedMinutes: number
-          pending: number; processing: number; failed: number; review: number
         }>(`select
           (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null
             and ($2::timestamptz is null or a.sent_at >= $2)) as handled,
@@ -212,7 +252,6 @@ export function createSalesRoutes(options: {
           (select coalesce(sum(case a.type when 'PRIVATE_REPLY' then 2 when 'DM_REPLY' then 3 else 0 end),0)::int from reply_actions a
             where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null and a.actor_clerk_user_id is null
             and ($2::timestamptz is null or a.sent_at >= $2)) as "timeSavedMinutes",
-          (select count(*)::int from contacts where workspace_id=$1) as "contactCount",
           (select count(*)::int from contacts where workspace_id=$1
             and ($2::timestamptz is null or first_seen_at >= $2)) as "newContacts",
           (select count(*)::int from sales_conversations where workspace_id=$1 and state in ('MERCHANT_REVIEW_REQUIRED','DELIVERY_FAILED','HUMAN_HANDLING')) as attention,
@@ -223,21 +262,25 @@ export function createSalesRoutes(options: {
             and ($2::timestamptz is null or occurred_at >= $2)) as "aiCalls",
           (select coalesce(sum(ai_tokens),0)::int from sales_inquiries where workspace_id=$1
             and ($2::timestamptz is null or occurred_at >= $2)) as "aiTokens",
-          (select count(*)::int from reply_actions where workspace_id=$1 and state in ('PENDING','RETRYABLE_FAILURE')) as pending,
-          (select count(*)::int from reply_actions where workspace_id=$1 and state='CLAIMED') as processing,
-          (select count(*)::int from reply_actions where workspace_id=$1 and state in ('PERMANENT_FAILURE','UNKNOWN')) as failed,
-          (select count(*)::int from sales_inquiries where workspace_id=$1 and state='REVIEW') as review`, [workspace, cutoff])
+          ${queueColumns}`, [workspace, cutoff])
+        const [{ rows: [summary] }, automations, status] = await Promise.all([
+          totals,
+          url.searchParams.get('include') === 'automations' ? publishedAutomations(db, workspace, options.accounts, cutoff) : undefined,
+          readiness(workspace),
+        ])
         return {
           ...summary,
-          automations: url.searchParams.get('include') === 'automations'
-            ? await publishedAutomations(db, workspace, options.accounts, cutoff) : undefined,
+          automations,
           range,
           timeSavedFormula: '2 minutes per automated private reply to a comment + 3 minutes per automated direct message accepted by Meta',
           clickRate: summary.trackedMessages ? 100 * summary.clickedMessages / summary.trackedMessages : null,
-          queue: { pending: summary.pending + summary.review, processing: summary.processing, failed: summary.failed },
-          lastUpdated: new Date().toISOString(),
-          readiness: await readiness(workspace),
+          ...queueStatus(summary),
+          readiness: status,
         }
+      }
+      if (path === 'contacts') {
+        await authorize('INBOX_READ')
+        return instagramContacts(db, workspace)
       }
       if (path === 'conversations') {
         await authorize('INBOX_READ')
@@ -281,11 +324,17 @@ export function createSalesRoutes(options: {
       if (chatUpdate) return command('AUTOMATION_MANAGE', (client, body, actor) =>
         saveChatAutomation(client, workspace, actor, body, chatUpdate[1]))
       const chatPublish = /^chat-automations\/([^/]+)\/publish$/.exec(path)
-      if (chatPublish) return command('AUTOMATION_MANAGE', (client, body) =>
-        publishChatAutomation(client, workspace, chatPublish[1], object(body).version, options.accounts))
+      if (chatPublish) return command('AUTOMATION_MANAGE', async (client, body) => {
+        const rule = await publishChatAutomation(client, workspace, chatPublish[1], object(body).version, options.accounts)
+        await subscribeMessages(workspace, rule.accountId)
+        return rule
+      })
       const chatState = /^chat-automations\/([^/]+)\/(pause|resume)$/.exec(path)
-      if (chatState) return command('AUTOMATION_MANAGE', (client) =>
-        setChatAutomationStatus(client, workspace, chatState[1], chatState[2] === 'pause' ? 'PAUSED' : 'PUBLISHED', options.accounts))
+      if (chatState) return command('AUTOMATION_MANAGE', async client => {
+        const rule = await setChatAutomationStatus(client, workspace, chatState[1], chatState[2] === 'pause' ? 'PAUSED' : 'PUBLISHED', options.accounts)
+        if (chatState[2] === 'resume') await subscribeMessages(workspace, rule.accountId)
+        return rule
+      })
       const chatTest = /^chat-automations\/([^/]+)\/test$/.exec(path)
       if (chatTest) {
         await authorize('POLICY_READ')
@@ -351,6 +400,7 @@ export function createSalesRoutes(options: {
         const enabled = object(body).enabled
         if (typeof enabled !== 'boolean') problem(422, 'INVALID_INPUT', 'Expected an enabled setting.')
         if (enabled && !(await readiness(workspace)).ready) problem(409, 'SALES_NOT_READY', 'Resolve the account readiness checks first.')
+        if (enabled) await subscribeMessages(workspace)
         await client.query('update workspaces set is_automation_enabled=$2,version=version+1,updated_at=now() where id=$1', [workspace, enabled])
         return { enabled }
       })

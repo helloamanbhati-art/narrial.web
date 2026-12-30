@@ -22,6 +22,19 @@ function matches(message: string, config: ChatAutomationConfig) {
     : config.trigger.mode === 'starts_with' ? candidate.startsWith(normalize(keyword)) : candidate.includes(normalize(keyword)))
 }
 
+// Respect exact merchant labels first. Only relax punctuation and polite filler
+// when a single option matches, so a question cannot activate a different step.
+function matchChoice(choices: ChatStep['choices'], body: string) {
+  const text = body.trim().toLowerCase()
+  const exact = choices.find(item => item.label.toLowerCase() === text)
+  if (exact) return exact
+  const clean = (value: string) => value.toLowerCase().replace(/[!?.,।]+$/u, '').trim()
+  const short = clean(text).replace(/^(?:please|pls|plz)\s+/, '').replace(/,?\s+(?:please|pls|plz)$/, '')
+  const matches = choices.filter(item => clean(item.label) === short)
+  if (short && matches.length === 1) return matches[0]
+  if (/^[1-9]$/.test(short)) return choices[Number(short) - 1]
+}
+
 function messageText(step: ChatStep, input: IncomingChat, businessName: string | null) {
   const values = {
     first_name: input.username?.split(/[._-]/)[0] || 'there',
@@ -57,12 +70,12 @@ export async function executePublishedChatAutomation(db: Db, input: IncomingChat
     `select e.id,e.automation_id,e.current_step_id,e.published_version,a.published_config from automation_executions e
      join automations a on (a.workspace_id,a.id)=(e.workspace_id,e.automation_id)
      where e.workspace_id=$1 and e.conversation_id=$2 and e.status='WAITING' and a.status='PUBLISHED' and a.trigger_type='INCOMING_MESSAGE'
-     and e.published_version=a.published_version and a.connection_id=$3
+     and e.published_version=a.published_version and a.connection_id=$3 and e.updated_at>now()-interval '24 hours'
      order by e.started_at desc,e.id limit 1 for update of e`, [input.workspaceId, input.conversationId, input.connectionId])
   if (active) {
     const config = parseChatAutomationConfig(active.published_config)
     const current = config.steps.find(step => step.id === active.current_step_id)
-    const choice = current?.choices.find(item => item.label.toLocaleLowerCase() === input.body.trim().toLocaleLowerCase())
+    const choice = current && matchChoice(current.choices, input.body)
     if (!choice || config.accountId !== input.accountId) return false
     const automation = { id: active.automation_id, published_version: active.published_version }
     if (choice.action === 'handoff') {
@@ -85,7 +98,9 @@ export async function executePublishedChatAutomation(db: Db, input: IncomingChat
 
   const candidates = await db.query<{id: string; published_version: number; published_config: unknown}>(
     `select id,published_version,published_config from automations where workspace_id=$1 and connection_id=$2
-     and status='PUBLISHED' and channel='INSTAGRAM' and trigger_type='INCOMING_MESSAGE' order by published_at,id`,
+     and status='PUBLISHED' and channel='INSTAGRAM' and trigger_type='INCOMING_MESSAGE'
+     order by case published_config->'trigger'->>'mode' when 'exact' then 0 when 'starts_with' then 1 when 'contains' then 2 else 3 end,
+       published_at,id`,
   [input.workspaceId, input.connectionId])
   for (const automation of candidates.rows) {
     const config = parseChatAutomationConfig(automation.published_config)

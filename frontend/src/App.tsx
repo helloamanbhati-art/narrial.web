@@ -1,35 +1,16 @@
 import { Archive, ArrowLeft, ArrowRight, BriefcaseBusiness, Camera, ChartNoAxesCombined, Check, ChevronDown, CirclePlus, EllipsisVertical, Heart, House, ImageIcon, Menu, MessageCircle, Mic, Phone, Plus, RotateCcw, Search, Send, Settings, Smile, SquarePen, Store, Tag, UsersRound, Video, WandSparkles, X } from 'lucide-react'
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion'
-import { Show, SignInButton, SignUpButton, UserButton, useAuth, useClerk, useUser } from '@clerk/react'
+import { Show, SignInButton, SignUpButton, UserButton } from '@clerk/react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import reelTile from './assets/reel-tile.png'
 import reelAd from './assets/instagram-reel-ad.png'
 import generatedInstagram from './assets/generated-instagram-reel.png'
-import { LegalPage } from './LegalPage'
-import { getLegalRoute } from './legal-route'
 import { isOutboundWorkflowStage, nextWorkflowStage, stageDuration, workflowAnnouncement, workflowStatus, type WorkflowStage } from './workflow'
 import { commerceAnnouncement, commerceStageDuration, nextCommerceStage, type CommerceStage } from './commerce-workflow'
 import { getReplyTypingDelay, getVisibleReply, MESSAGE_START_DELAY_MS, REPLY_SETTLE_DELAY_MS, REPLY_START_DELAY_MS } from './reply-animation'
 import { broadcastAnnouncement, broadcastStageDuration, nextBroadcastStage, type BroadcastStage } from './broadcast-workflow'
-import { ProductHome } from './ProductHome'
-import { getInstagramCallbackError } from './instagram-callback-result'
 import { rememberInstagramConnection } from './connection-intent'
-
-function SignedInProductHome() {
-  const { getToken } = useAuth()
-  const { user } = useUser()
-  const clerk = useClerk()
-  const search = typeof window === 'undefined' ? '' : window.location.search
-  return <ProductHome profile={<UserButton showName />} account={{
-    name: user?.fullName ?? undefined,
-    email: user?.primaryEmailAddress?.emailAddress,
-    emailVerified: user?.primaryEmailAddress?.verification?.status === 'verified',
-    manage: () => clerk.openUserProfile(),
-    signOut: () => clerk.signOut(),
-  }}
-    initialError={getInstagramCallbackError(search)} getToken={getToken} />
-}
 
 const team = {
   left: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=240&q=85',
@@ -574,7 +555,7 @@ export function WhatsAppInboxHeroArt() {
       <header className="whatsapp-header"><strong>WhatsApp</strong><span><button type="button" aria-label="Open camera"><Camera/></button><button type="button" aria-label="More options"><EllipsisVertical/></button></span></header>
       <section className="broadcast-card" aria-label="Website update automation">
         <span className="sr-only">New website drop. Sent to all 20 existing customers. Narrial replies automatically.</span>
-        <div className="broadcast-product"><img src="/products/womens-sandal-black.png" alt="New black sandal added to the website" /><span><small>NEW WEBSITE DROP</small><strong>Black ankle-strap sandal</strong><b>₹1,499 · Just added</b></span></div>
+        <div className="broadcast-product"><img loading="lazy" decoding="async" src="/products/womens-sandal-black.png" alt="New black sandal added to the website" /><span><small>NEW WEBSITE DROP</small><strong>Black ankle-strap sandal</strong><b>₹1,499 · Just added</b></span></div>
         <div className="broadcast-progress" aria-hidden="true"><i className={stageIndex >= 1 ? 'is-done' : ''}/><i className={stageIndex >= 3 ? 'is-done' : ''}/><i className={stageIndex >= 4 ? 'is-done' : ''}/></div>
         <p className={stage === 'broadcasting' || stage === 'preparing' ? 'is-working' : ''}>
           {stageIndex < 3 && 'New website drop'}
@@ -718,11 +699,11 @@ function BusinessChatHeroArt() {
           aria-hidden={index >= visibleMessages}
           key={`${message.sender}-${index}`}
         >
-          {message.media === 'product' && <img src="/products/womens-sandal-tan.png" alt="Tan women’s sandal shared by the customer" />}
+          {message.media === 'product' && <img loading="lazy" decoding="async" src="/products/womens-sandal-tan.png" alt="Tan women’s sandal shared by the customer" />}
           {message.media === 'variant-gallery' && <div className="business-chat-gallery" data-chat-media="variant-gallery" aria-label="Four available product variants">
-            {sandalVariants.map(variant => <img className="business-chat-variant" src={variant.image} alt={variant.name} key={variant.name} />)}
+            {sandalVariants.map(variant => <img loading="lazy" decoding="async" className="business-chat-variant" src={variant.image} alt={variant.name} key={variant.name} />)}
           </div>}
-          {message.media === 'reshared-product' && <div className="business-chat-reshare" data-chat-media="reshared-product"><small>Shared from narrialai</small><img src="/products/womens-sandal-black.png" alt="Black ankle-strap sandal reshared by the customer" /></div>}
+          {message.media === 'reshared-product' && <div className="business-chat-reshare" data-chat-media="reshared-product"><small>Shared from narrialai</small><img loading="lazy" decoding="async" src="/products/womens-sandal-black.png" alt="Black ankle-strap sandal reshared by the customer" /></div>}
           <p>{message.link
             ? <a href={message.link}>{index === visibleMessages - 1 && currentOwnerIsWriting ? getVisibleReply(message.text, typedCharacters) : message.text}</a>
             : index === visibleMessages - 1 && currentOwnerIsWriting ? getVisibleReply(message.text, typedCharacters) : message.text}
@@ -761,12 +742,12 @@ function CoreHrScreen() {
       </motion.div>)}
     </div>
     <div className="core-copy">
-      <motion.div initial={{ opacity: 0, y: 32, filter: 'blur(9px)' }} whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }} viewport={{ once: false, amount: .5 }} transition={{ duration: .7 }}>
+      <div>
         <div className="core-icon core-narrial-icon"><img src="/narrial-logo.png" alt="Narrial AI" /></div>
         <h2 id="core-title">Connect every<br />conversation</h2>
         <p>Bring Instagram and WhatsApp together so every customer gets a fast, accurate response.</p>
         <a className="learn-more" href="#features">Learn more</a>
-      </motion.div>
+      </div>
     </div>
   </section>
 }
@@ -854,22 +835,15 @@ function Footer() {
   </motion.footer>
 }
 
-export function App() {
-  const location = typeof window === 'undefined' ? { pathname: '/', search: '', hash: '' } : window.location
-  const legalPage = getLegalRoute(location.pathname, location.search, location.hash)
-  if (legalPage) return <LegalPage type={legalPage} />
-
+export default function LandingPage() {
   return <MotionConfig reducedMotion="user">
-    <Show when="signed-in"><SignedInProductHome /></Show>
-    <Show when="signed-out"><>
-      <Header />
-      <main>
-        <CoreHrScreen />
-        <LandingHero />
-        <IntegrationsScreen />
-        <AudienceScreen />
-      </main>
-      <Footer />
-    </></Show>
+    <Header />
+    <main>
+      <CoreHrScreen />
+      <LandingHero />
+      <IntegrationsScreen />
+      <AudienceScreen />
+    </main>
+    <Footer />
   </MotionConfig>
 }
