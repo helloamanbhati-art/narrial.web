@@ -21,6 +21,13 @@ function invalid(message: string): never {
   return problem(422, 'INVALID_COMMENT_AUTOMATION', message)
 }
 
+function websiteUrl(value: unknown) {
+  const address = inputText(value, 'website address', 650, true)
+  const destination = address.replace(/^https?:\/\//i, '')
+  if (!/^[^:/?#]+\./.test(destination)) invalid('Enter a public website address.')
+  return purchaseUrl('https://' + destination)
+}
+
 export function parseCommentAutomation(input: unknown): CommentAutomation {
   const value = object(input)
   const { accountId, mediaSelectionMode, keywordMode, keywordMatch } = value
@@ -52,7 +59,7 @@ export function parseCommentAutomation(input: unknown): CommentAutomation {
   if (!Array.isArray(links) || links.length > 3) invalid('Add up to three links.')
   const buttons = links.map(item => {
     const link = object(item)
-    return { id: inputText(link.id, 'link ID', 100, true), label: inputText(link.label, 'link label', 20, true), url: purchaseUrl(link.url) }
+    return { id: inputText(link.id, 'link ID', 100, true), label: inputText(link.label, 'link label', 20, true), url: websiteUrl(link.url) }
   })
   const config: CommentAutomation = {
     name: inputText(value.name, 'automation name', 80, true), type: 'COMMENT_TO_DM', accountId,

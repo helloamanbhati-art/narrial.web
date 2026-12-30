@@ -377,15 +377,21 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     const specific = { type: 'COMMENT_TO_DM', id: '34000000-0000-4000-8000-000000000001', version: 0, accountId: account,
       name: 'Reel details', mediaSelectionMode: 'specific', selectedMediaId: media, keywordMode: 'keywords', keywords: ['price'], keywordMatch: 'exact',
       publicReply: { enabled: true, mode: 'manual', replies: ['Check your DMs'] },
-      directMessage: { enabled: true, text: 'See our store', buttons: [{ id: 'a', label: 'Shop', url: purchase }] },
+      directMessage: { enabled: true, text: 'See our store', buttons: [{ id: 'a', label: 'View details', url: purchase }] },
       delay: { enabled: false, duration: 5, unit: 'seconds' } }
     const publish = 'comment-automations/publish'
+    const withWebsite = (url: string) => ({ ...specific, directMessage: { ...specific.directMessage,
+      buttons: [{ ...specific.directMessage.buttons[0], url }] } })
+    expect((await api(publish, withWebsite('javascript:alert(1)'))).status).toBe(422)
+    expect((await api(publish, withWebsite('localhost/path'))).status).toBe(422)
     expect((await api(publish, { ...specific, selectedMediaId: '99999' })).status).toBe(409)
     failSubscription = true
     expect((await api(publish, specific)).status).toBe(502)
     expect(await list()).toHaveLength(2)
     failSubscription = false
-    await json(await api(publish, specific))
+    expect(await json(await api(publish, withWebsite(purchase.slice('https://'.length))))).toMatchObject({
+      directMessage: specific.directMessage,
+    })
     expect((await api(publish, specific)).status).toBe(409)
     expect(await json(await api(`comment-automations/${specific.id}`))).toMatchObject({ version: 1, name: specific.name, selectedMediaId: media })
     expect((await api(`comment-automations/${specific.id}`, undefined, other, 'other')).status).toBe(404)
@@ -406,7 +412,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     await notify('103')
     await notify('103')
     await deliverSalesReply(delivery)
-    expect(posts.at(-1)?.[1]).toMatchObject({ recipient: { comment_id: '103' }, message: { text: expect.stringContaining('Shop: https://') } })
+    expect(posts.at(-1)?.[1]).toMatchObject({ recipient: { comment_id: '103' }, message: { text: `See our store\nView details: ${purchase}` } })
     expect(publicReplies).toHaveLength(0)
     await deliverSalesReply(delivery)
     expect(publicReplies).toEqual([{ path: expect.stringMatching(/\/103\/replies$/), message: 'Check your DMs' }])
@@ -425,7 +431,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect(posts).toHaveLength(beforeComments + 1)
     expect(await json(await api('automations'))).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: all.id, type: 'COMMENT_TO_DM', mediaId: null, hits: 1, replies: 1 }),
-      expect.objectContaining({ id: specific.id, mediaId: media, hits: 1, replies: 2 }),
+      expect.objectContaining({ id: specific.id, mediaId: media, hits: 1, replies: 2, clickRate: null }),
     ]))
     commentMedia = media
     commentText = 'Price?'

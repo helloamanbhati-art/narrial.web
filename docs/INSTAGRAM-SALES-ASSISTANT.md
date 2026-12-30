@@ -36,6 +36,8 @@ private reply to a comment plus three minutes per automated direct message
 accepted by Meta. Queue counts come from persisted reply-action and
 review states and refresh every 30 seconds while the dashboard is visible.
 
+Comment-to-DM automations send the website's HTTPS address directly. Publishing adds `https://` to bare website addresses and upgrades `http://` links. These direct links do not contribute to tracked opens or click rate.
+
 Sent catalog links use `/api/sales-links/{id}` on the callback origin. The public endpoint resolves an opaque ID to the verified destination stored for the message and records eligible GET requests before redirecting. HEAD, known crawler user agents, and identified prefetch requests are excluded. A message counts once toward click rate even if multiple links in it were opened. Click rate uses accepted tracked messages sent within the selected range and counts which of those messages were opened in that range. Opens are observations of redirect requests and do not measure purchases.
 
 ## Meta integration boundary

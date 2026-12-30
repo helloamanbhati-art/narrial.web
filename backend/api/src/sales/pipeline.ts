@@ -222,8 +222,10 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
             ciphertext: connection.encrypted_access_token, initializationVector: connection.initialization_vector,
             authenticationTag: connection.authentication_tag, keyVersion: 1 }, options.encryptionKey)
         } catch { /* Missing or unreadable credentials are surfaced in the inbox. */ }
-        outcome = token ? await sendEligible(meta, current, event, token, claim.type === 'PUBLIC_REPLY' ? claim.final_text : null,
-          () => trackReplyLinks(client, event.workspace_id, claim.id, claim.final_text, options.trackingOrigin)) : fail('META_REAUTH_REQUIRED')
+        // Published comment replies show the merchant's HTTPS links verbatim.
+        const trackLinks = commentReply ? undefined
+          : () => trackReplyLinks(client, event.workspace_id, claim.id, claim.final_text, options.trackingOrigin)
+        outcome = token ? await sendEligible(meta, current, event, token, claim, trackLinks) : fail('META_REAUTH_REQUIRED')
       }
     }
     const status = outcome.status === 'RETRYABLE_FAILURE' && claim.attempts >= 3 ? 'PERMANENT_FAILURE' : outcome.status
@@ -252,7 +254,7 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
   return true
 }
 
-async function sendEligible(meta: MetaDelivery, current: Conversation & {customer: string}, event: Inquiry, token: string, publicText: string | null, prepareText: () => Promise<string>): Promise<SalesSendResult> {
+async function sendEligible(meta: MetaDelivery, current: Conversation & {customer: string}, event: Inquiry, token: string, claim: Claim, trackLinks?: () => Promise<string>): Promise<SalesSendResult> {
   if (event.kind === 'DM' && Date.now() - +new Date(event.occurred_at) >= 24 * hour) {
     return { status: 'PERMANENT_FAILURE', code: 'DM_WINDOW_CLOSED' }
   }
@@ -265,9 +267,9 @@ async function sendEligible(meta: MetaDelivery, current: Conversation & {custome
         +new Date(comment.time) > Date.now() + 60_000) return { status: 'PERMANENT_FAILURE', code: 'COMMENT_INELIGIBLE' }
     } catch { return { status: 'PERMANENT_FAILURE', code: 'COMMENT_UNVERIFIABLE' } }
   }
-  const text = publicText ?? await prepareText()
+  const text = trackLinks ? await trackLinks() : claim.final_text
   return meta.sendSalesMessage({ account: current.account_id, customer: current.customer,
-    recipient: event.kind === 'COMMENT' ? event.provider_id : current.customer, kind: publicText ? 'PUBLIC_REPLY' : event.kind, token, text })
+    recipient: event.kind === 'COMMENT' ? event.provider_id : current.customer, kind: claim.type === 'PUBLIC_REPLY' ? 'PUBLIC_REPLY' : event.kind, token, text })
 }
 
 export async function recoverSalesClaims(db: Db, commentAccounts?: ReadonlySet<string>) {
