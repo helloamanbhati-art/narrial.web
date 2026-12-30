@@ -12,8 +12,8 @@ vi.mock('./pipeline.js', () => ({
 it('wakes an idle DM runner immediately and coalesces repeated notifications', async () => {
   const wake = new QueueWake()
   const stop = startDmRunner({
-    accounts: new Set(['123']), db: { query: vi.fn(), connect: vi.fn() },
-    meta: { getSalesComment: vi.fn(), sendSalesMessage: vi.fn() },
+    accounts: new Set(['123']), db: { query: vi.fn().mockResolvedValue({ rows: [] }), connect: vi.fn() },
+    meta: { getSalesComment: vi.fn(), sendSalesMessage: vi.fn(), recentDirectMessages: vi.fn() },
     encryptionKey: new Uint8Array(32), trackingOrigin: 'https://example.com',
   }, undefined, wake)
   try {

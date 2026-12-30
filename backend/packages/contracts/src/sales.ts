@@ -24,6 +24,7 @@ export type PublishedAutomation = {
   status: 'live' | 'paused' | 'blocked'
   publishedAt: string
   commentDelivery?: 'waiting' | 'unmatched' | 'queued' | 'failed' | 'sent' | 'unknown'
+  chatDelivery?: 'waiting' | 'queued' | 'failed' | 'sent' | 'unknown'
   hits: number
   dailyHits: number[]
   replies: number

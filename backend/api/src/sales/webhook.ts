@@ -124,7 +124,7 @@ export async function acceptWebhook(db: Database, config: MetaConfig, signature:
   const { matched, dms } = await storeInstagramEvents(db, config.tokenEncryptionKey, events)
   if (dms) wake?.DM.notify()
   if (matched) wake?.COMMENT.notify()
-  console.info(JSON.stringify({ event: 'instagram_webhook', accepted: events.length,
+  console.info(JSON.stringify({ event: 'instagram_webhook', accepted: events.length, dms,
     comments: events.filter(e => e.kind === 'COMMENT').length, matched }))
 }
 
@@ -139,7 +139,16 @@ export async function storeGraphComments(db: Database, key: Uint8Array, account:
   return (await storeInstagramEvents(db, key, normalizeInstagram({ object: 'instagram', entry }, now), connection)).matched
 }
 
-const skipRecovery = Symbol('comment no longer eligible')
+// Graph reads and signed notifications share a receipt key. Never import older
+// conversation history or leave unmatched Graph messages for the catalog worker.
+export async function storeGraphMessages(db: Database, key: Uint8Array, account: string, connection: string, messaging: unknown[]) {
+  const now = Date.now()
+  const events = normalizeInstagram({ object: 'instagram', entry: [{ id: account, messaging }] }, now)
+    .filter(event => event.kind === 'DM' && +event.time >= now - 5 * 60_000 && +event.time <= now)
+  return (await storeInstagramEvents(db, key, events, connection)).dms
+}
+
+const skipRecovery = Symbol('event no longer eligible')
 
 async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, events: InstagramEvent[], graphConnection?: string) {
   let matched = 0
@@ -184,33 +193,35 @@ async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, eve
       if (!receipt.rows[0]) return
       // Serialize queueing with publish and pause before locking the conversation.
       await client.query('select id from workspaces where id=$1 for no key update', [workspace])
-      const contact = await client.query<{id: string}>(`insert into contacts
+      const contact = await client.query<{id: string; username_snapshot: string | null}>(`insert into contacts
         (workspace_id,connection_id,external_user_id,username_snapshot,first_seen_at,last_seen_at)
         values ($1,$2,$3,$4,$5,$5) on conflict (connection_id,external_user_id) do update
         set first_seen_at=least(contacts.first_seen_at,excluded.first_seen_at),
         last_seen_at=greatest(contacts.last_seen_at,excluded.last_seen_at),
         username_snapshot=case when contacts.username_snapshot is null or excluded.last_seen_at>=contacts.last_seen_at
-          then coalesce(excluded.username_snapshot,contacts.username_snapshot) else contacts.username_snapshot end returning id`,
+          then coalesce(excluded.username_snapshot,contacts.username_snapshot) else contacts.username_snapshot end returning id,username_snapshot`,
       [workspace, connection.id, event.customer, event.username, event.time])
-      const thread = await client.query<{id: string; paused: boolean}>(`insert into sales_conversations
+      const thread = await client.query<{id: string; paused: boolean; last_inbound_at: Date}>(`insert into sales_conversations
         (workspace_id,connection_id,account_id,contact_id,last_inbound_at) values ($1,$2,$3,$4,$5)
         on conflict (connection_id,account_id,contact_id) do update set
-        last_inbound_at=greatest(sales_conversations.last_inbound_at,excluded.last_inbound_at),updated_at=now() returning id,paused`,
+        last_inbound_at=greatest(sales_conversations.last_inbound_at,excluded.last_inbound_at),updated_at=now() returning id,paused,last_inbound_at`,
       [workspace, connection.id, event.account, contact.rows[0].id, event.time])
+      if (graphConnection && event.kind === 'DM' && +thread.rows[0].last_inbound_at > +event.time) throw skipRecovery
       const inquiry = await client.query<{id: string}>(`insert into sales_inquiries
         (workspace_id,conversation_id,receipt_id,kind,provider_id,media_id,body,occurred_at)
         values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
       [workspace, thread.rows[0].id, receipt.rows[0].id, event.kind, event.id, event.media, event.body, event.time])
-      if (event.kind === 'DM' && !thread.rows[0].paused) await executePublishedChatAutomation(client, {
+      const chat = event.kind === 'DM' && !thread.rows[0].paused && await executePublishedChatAutomation(client, {
         workspaceId: workspace, connectionId: connection.id, conversationId: thread.rows[0].id,
         inquiryId: inquiry.rows[0].id, receiptId: receipt.rows[0].id, providerEventId: event.id,
-        accountId: event.account, username: event.username, body: event.body,
+        accountId: event.account, username: event.username ?? contact.rows[0].username_snapshot,
+        body: event.body, recoveredMessageTime: graphConnection ? event.time : null,
       })
       const triggered = event.kind === 'COMMENT' && event.media && !thread.rows[0].paused && await executePublishedComment(client, {
         workspace, connection: connection.id, account: event.account, conversation: thread.rows[0].id,
         inquiry: inquiry.rows[0].id, receipt: receipt.rows[0].id, comment: event.id, media: event.media, body: event.body, time: event.time,
       })
-      if (graphConnection && !triggered) throw skipRecovery
+      if (graphConnection && !triggered && !chat) throw skipRecovery
       if (event.kind === 'COMMENT') await client.query(`insert into media_items (workspace_id,connection_id,external_media_id,media_type)
         values ($1,$2,$3,$4) on conflict (connection_id,external_media_id) do nothing`, [workspace, connection.id, event.media, event.mediaType])
       return event.kind === 'DM' || triggered

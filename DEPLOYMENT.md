@@ -66,6 +66,10 @@ Do not run migrations concurrently from multiple API replicas.
 
 ## Sales worker
 
+For a published chat, send a matching DM from a different Instagram account and check the Automations list. A queued reply has matched the trigger. A sent reply has a confirmed Instagram message ID. Check the recipient inbox for delivery. If the result is unknown, check Instagram before retrying.
+
+The DM runner checks the latest message in up to 25 Instagram conversations every 90 seconds for approved accounts with published chats. This fallback covers recent incoming text within five minutes when Meta allows conversation reads. It shares deduplication with signed webhooks and skips unmatched, paused and older messages. Keep the app-level `messages` webhook enabled for immediate replies and busy inboxes. Check logs for `instagram_webhook`, `instagram_dms_recovered` and `instagram_dm_runner_error` (stage `conversations` for Meta read failures). Set `NARRIAL_DM_RUNNER=worker` on both processes if using standalone recovery.
+
 One persistent `npm run start:backend` process can handle published chats, catalog DMs and published comment rules for accounts in `NARRIAL_SALES_SEND_ACCOUNTS`. Chat publication, resume and catalog activation request Instagram message notifications. The app-level webhook must also receive `messages`. Watch for `instagram_dm_runner_error` in API logs. The embedded DM runner processes queued messages and applies the existing 24-hour reply window. Review pending replies before enabling it.
 
 To handle DMs exclusively in the standalone worker, set `NARRIAL_DM_RUNNER=worker` on the API. It defaults to the comment runner setting. The standalone worker remains responsible for catalog comments and scheduled retention cleanup. For optional model assistance, configure `OPENAI_API_KEY` and `NARRIAL_SALES_OPENAI_MODEL` where DMs are processed. Otherwise the assistant uses catalog and policy rules.

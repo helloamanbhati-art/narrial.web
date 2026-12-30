@@ -6,13 +6,14 @@ import { AutomationSelectionModal, type AutomationOptionId } from './AutomationS
 
 type AutomationStatus = PublishedAutomation['status']
 
-const commentDelivery = {
+const deliveryLabels = {
   waiting: 'Waiting for a new comment on the selected posts',
   unmatched: 'Comment received but this rule did not run. Check keywords and overlapping rules.',
   queued: 'Matched · Reply queued',
   failed: 'Reply failed · Check Inbox for details',
   unknown: 'Delivery unconfirmed · Check Instagram before replying again',
   sent: 'Latest reply accepted by Instagram',
+  chatWaiting: 'Waiting for a matching Instagram DM',
 }
 
 function triggerDescription({ type, mediaId, trigger }: PublishedAutomation) {
@@ -127,7 +128,10 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
           <div className="automation-identity">
             <span className="automation-avatar"><img src="/instagram-logo.png" alt="" /></span>
             <span><strong>{item.name}</strong><small title={triggerDescription(item)}>{triggerDescription(item)}{item.type === 'COMMENT_TO_DM' && ` · ${item.replies.toLocaleString()} ${item.replies === 1 ? 'reply' : 'replies'} sent`}</small>
-              {item.status === 'live' && item.commentDelivery && <small className="comment-delivery">{commentDelivery[item.commentDelivery]}</small>}
+              {item.status === 'live' && item.commentDelivery && <small className="comment-delivery">{deliveryLabels[item.commentDelivery]}</small>}
+              {item.status === 'live' && item.chatDelivery && <small className="comment-delivery">
+                {deliveryLabels[item.chatDelivery === 'waiting' ? 'chatWaiting' : item.chatDelivery]}
+              </small>}
             </span>
           </div>
           <div className="automation-status-cell"><Status status={item.status} /><small>Published {new Date(item.publishedAt).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}</small></div>

@@ -9,7 +9,7 @@ export type MetaAccount = Readonly<{
   expiresAt: Date | null
 }>
 
-export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture' | 'business_profile' | 'sales_comment' | 'stories' | 'comment_subscription' | 'comment_media'
+export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture' | 'business_profile' | 'sales_comment' | 'stories' | 'comment_subscription' | 'comment_media' | 'conversations'
 
 export type InstagramBusinessProfile = Readonly<{
   username: string
@@ -213,6 +213,28 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
           return [{ id: row.id, from: row.from, text: row.text, time: Date.parse(time),
             media: { id: post.id, media_product_type: post.media_product_type } }]
         })
+      })
+    },
+    async recentDirectMessages(account: string, token: string) {
+      if (!/^\d{1,30}$/.test(account)) throw new MetaProviderError({ stage: 'conversations' })
+      // Only the latest message per thread. A more recent outbound message
+      // means the business may already have replied, including from Instagram.
+      const url = new URL(`${account}/conversations`, config.graphEndpoint)
+      url.searchParams.set('platform', 'instagram')
+      url.searchParams.set('limit', '25')
+      url.searchParams.set('fields', 'messages.limit(1){id,created_time,from,to,message}')
+      const result = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${token}` } }, 'conversations', 8000)
+      if (!Array.isArray(result.data)) throw new MetaProviderError({ stage: 'conversations' })
+      return result.data.slice(0, 25).flatMap((thread: unknown) => {
+        if (!isRecord(thread) || !isRecord(thread.messages) || !Array.isArray(thread.messages.data)) return []
+        const row: unknown = thread.messages.data[0]
+        if (!isRecord(row) || !isRecord(row.from) || row.from.id === account || row.is_deleted || row.is_unsupported ||
+            !isRecord(row.to) || !Array.isArray(row.to.data) || row.to.data.length !== 1 ||
+            !isRecord(row.to.data[0]) || row.to.data[0].id !== account) return []
+        const created = safeIsoDate(row.created_time)
+        if (!created || typeof row.message !== 'string' || typeof row.id !== 'string') return []
+        return [{ sender: row.from, recipient: { id: account }, timestamp: Date.parse(created),
+          message: { mid: row.id, text: row.message } }]
       })
     },
     async getSalesComment(commentId: string, accessToken: string) {

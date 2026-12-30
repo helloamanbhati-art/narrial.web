@@ -1,10 +1,73 @@
 import { QueueWake } from './queue-wake.js'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { canSend, type SendingAccount } from '../automations/chat-automations.js'
+import { MetaProviderError, type createMetaClient } from '../meta/meta-client.js'
+import { decryptAccessToken } from '../meta/token-encryption.js'
 import type { SalesModel } from './model.js'
 import { deliverSalesReply, processSalesInquiry, recoverSalesClaims } from './pipeline.js'
+import { storeGraphMessages } from './webhook.js'
+
+type Options = Parameters<typeof deliverSalesReply>[0] & {
+  meta: Pick<ReturnType<typeof createMetaClient>, 'recentDirectMessages'>
+}
+type ChatAccount = SendingAccount & {
+  id: string; encrypted_access_token: string; initialization_vector: string; authentication_tag: string
+  encryption_key_version: number
+}
+
+export async function recoverRecentDms({ db, meta, accounts, encryptionKey }: Options, signal?: AbortSignal) {
+  if (!accounts.size) return 0
+  const { rows } = await db.query<ChatAccount>(`select c.id,c.state,c.external_account_id,c.expires_at,c.granted_scopes,
+      true as credentials,k.encrypted_access_token,k.initialization_vector,k.authentication_tag,k.encryption_key_version
+    from channel_connections c join instagram_connection_credentials k on k.connection_id=c.id
+    where c.provider='INSTAGRAM' and c.state='ACTIVE' and c.external_account_id=any($1::text[])
+      and exists (select 1 from automations a where (a.workspace_id,a.connection_id)=(c.workspace_id,c.id)
+        and a.status='PUBLISHED' and a.trigger_type='INCOMING_MESSAGE' and a.published_version>0
+        and a.published_config->>'accountId'=c.external_account_id)`, [[...accounts]])
+  let matches = 0
+  for (const row of rows) {
+    if (signal?.aborted) break
+    const account = row.external_account_id
+    if (!canSend(row, account, accounts) || row.encryption_key_version !== 1) continue
+    try {
+      const token = decryptAccessToken({ ciphertext: row.encrypted_access_token, initializationVector: row.initialization_vector,
+        authenticationTag: row.authentication_tag, keyVersion: 1 }, encryptionKey)
+      const messages = await meta.recentDirectMessages(account, token)
+      if (!signal?.aborted) matches += await storeGraphMessages(db, encryptionKey, account, row.id, messages)
+    } catch (error) {
+      const code = error instanceof MetaProviderError ? error.diagnostics.metaErrorCode ?? error.diagnostics.httpStatus : undefined
+      console.error(JSON.stringify({ event: 'instagram_dm_runner_error', stage: 'conversations', code }))
+    }
+  }
+  if (matches) console.info(JSON.stringify({ event: 'instagram_dms_recovered', matches }))
+  return matches
+}
+
+// Keep Graph latency separate from the webhook delivery loop.
+export function startDmRecovery(options: Options, wake?: QueueWake) {
+  if (!options.accounts.size) return
+  const controller = new AbortController()
+  const { signal } = controller
+  const run = async () => {
+    while (!signal.aborted) {
+      try {
+        if (await recoverRecentDms(options, signal)) wake?.notify()
+      } catch {
+        console.error(JSON.stringify({ event: 'instagram_dm_runner_error', stage: 'sync' }))
+      }
+      await sleep(90_000, undefined, { signal }).catch(() => undefined)
+    }
+  }
+  const done = run()
+  return async () => {
+    controller.abort()
+    await done
+  }
+}
 
 // Only start in a persistent API process. Published flows have already queued
 // their messages at webhook time, even when catalog automation is disabled.
-export function startDmRunner(options: Parameters<typeof deliverSalesReply>[0], model?: SalesModel, wake = new QueueWake()) {
+export function startDmRunner(options: Options, model?: SalesModel, wake = new QueueWake()) {
   if (!options.accounts.size) return
   const controller = new AbortController()
   const { signal } = controller
@@ -26,8 +89,9 @@ export function startDmRunner(options: Parameters<typeof deliverSalesReply>[0], 
     }
   }
   const done = run()
+  const stopRecovery = startDmRecovery(options, wake)
   return async () => {
     controller.abort()
-    await done
+    await Promise.all([done, stopRecovery?.()])
   }
 }

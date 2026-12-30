@@ -10,6 +10,7 @@ type Publication = SendingAccount & {
   trigger_type: PublishedAutomation['type']
   media_id: string | null
   comment_delivery: PublishedAutomation['commentDelivery'] | null
+  chat_delivery: PublishedAutomation['chatDelivery'] | null
   status: 'PUBLISHED' | 'PAUSED'
   published_at: Date
   buckets: Record<string, number> | null
@@ -60,6 +61,13 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
             and (a.published_config->>'selectedMediaId' is null or i.media_id=a.published_config->>'selectedMediaId'))
           then 'unmatched' else 'waiting' end
       end as comment_delivery,
+      case when a.trigger_type='INCOMING_MESSAGE' then
+        case when dm.state='SENT' then 'sent'
+          when dm.state='UNKNOWN' then 'unknown'
+          when dm.state='PERMANENT_FAILURE' then 'failed'
+          when dm.state in ('PENDING','CLAIMED','RETRYABLE_FAILURE') then 'queued'
+          else 'waiting' end
+      end as chat_delivery,
       activity.buckets,coalesce(activity.hits,0) as hits,coalesce(sends.replies,0) as replies,
       coalesce(sends.clicks,0) as clicks,coalesce(sends.tracked,0) as tracked,coalesce(sends.clicked,0) as clicked
     from automations a join channel_connections c on (c.workspace_id,c.id)=(a.workspace_id,a.connection_id)
@@ -68,6 +76,13 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
       where a.trigger_type='COMMENT_TO_DM' and x.workspace_id=a.workspace_id and x.automation_id=a.id
         and x.published_version=a.published_version and x.started_at>=a.updated_at
       order by x.started_at desc,x.id desc limit 1) latest on true
+    left join lateral (select r.state from sales_inquiries i join reply_actions r
+      on (r.workspace_id,r.inquiry_id)=(i.workspace_id,i.id)
+      where a.trigger_type='INCOMING_MESSAGE' and i.workspace_id=a.workspace_id and i.kind='DM'
+        and i.decision->>'reason_code'='PUBLISHED_CHAT_AUTOMATION'
+        and i.decision->>'automation_id'=a.id::text and i.decision->>'automation_version'=a.published_version::text
+        and r.actor_clerk_user_id is null and r.type='DM_REPLY'
+      order by r.created_at desc,r.id desc limit 1) dm on true
     left join activity on activity.automation_id=a.id
     left join sends on sends.automation_id=a.id::text
     where a.workspace_id=$1 and a.channel='INSTAGRAM'
@@ -80,6 +95,7 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
     status: row.status === 'PAUSED' ? 'paused' : canSend(row, row.account, accounts) ? 'live' : 'blocked',
     hits: row.hits, replies: row.replies, clicks: row.clicks,
     ...(row.comment_delivery ? { commentDelivery: row.comment_delivery } : {}),
+    ...(row.chat_delivery ? { chatDelivery: row.chat_delivery } : {}),
     clickRate: row.tracked ? 100 * row.clicked / row.tracked : null,
     dailyHits: Array.from({ length: 7 }, (_, index) => row.buckets?.[6 - index] ?? 0),
   }))

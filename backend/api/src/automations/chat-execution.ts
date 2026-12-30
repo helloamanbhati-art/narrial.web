@@ -11,6 +11,7 @@ type IncomingChat = {
   accountId: string
   username: string | null
   body: string
+  recoveredMessageTime?: Date | null
 }
 
 function matches(message: string, config: ChatAutomationConfig) {
@@ -66,13 +67,14 @@ async function queueStep(db: Db, input: IncomingChat, automation: { id: string; 
 }
 
 export async function executePublishedChatAutomation(db: Db, input: IncomingChat): Promise<boolean> {
-  const { rows: [active] } = await db.query<{id: string; automation_id: string; current_step_id: string; published_version: number; published_config: unknown}>(
-    `select e.id,e.automation_id,e.current_step_id,e.published_version,a.published_config from automation_executions e
+  const { rows: [active] } = await db.query<{id: string; automation_id: string; current_step_id: string; published_version: number; published_config: unknown; updated_at: Date}>(
+    `select e.id,e.automation_id,e.current_step_id,e.published_version,a.published_config,e.updated_at from automation_executions e
      join automations a on (a.workspace_id,a.id)=(e.workspace_id,e.automation_id)
      where e.workspace_id=$1 and e.conversation_id=$2 and e.status='WAITING' and a.status='PUBLISHED' and a.trigger_type='INCOMING_MESSAGE'
      and e.published_version=a.published_version and a.connection_id=$3 and e.updated_at>now()-interval '24 hours'
      order by e.started_at desc,e.id limit 1 for update of e`, [input.workspaceId, input.conversationId, input.connectionId])
   if (active) {
+    if (input.recoveredMessageTime && input.recoveredMessageTime < active.updated_at) return false
     const config = parseChatAutomationConfig(active.published_config)
     const current = config.steps.find(step => step.id === active.current_step_id)
     const choice = current && matchChoice(current.choices, input.body)
@@ -99,9 +101,10 @@ export async function executePublishedChatAutomation(db: Db, input: IncomingChat
   const candidates = await db.query<{id: string; published_version: number; published_config: unknown}>(
     `select id,published_version,published_config from automations where workspace_id=$1 and connection_id=$2
      and status='PUBLISHED' and channel='INSTAGRAM' and trigger_type='INCOMING_MESSAGE'
+     and ($3::timestamptz is null or (published_at <= $3 and updated_at <= $3))
      order by case published_config->'trigger'->>'mode' when 'exact' then 0 when 'starts_with' then 1 when 'contains' then 2 else 3 end,
        published_at,id`,
-  [input.workspaceId, input.connectionId])
+  [input.workspaceId, input.connectionId, input.recoveredMessageTime ?? null])
   for (const automation of candidates.rows) {
     const config = parseChatAutomationConfig(automation.published_config)
     if (config.accountId !== input.accountId || !matches(input.body, config)) continue

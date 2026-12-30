@@ -14,11 +14,16 @@ import './chat-automation-editor.css'
 
 type History = { past: ChatAutomationDraft[]; present: ChatAutomationDraft; future: ChatAutomationDraft[] }
 type Action = { type: 'replace'; value: ChatAutomationDraft } | { type: 'undo' } | { type: 'redo' } | { type: 'reset'; value: ChatAutomationDraft } | { type: 'sync'; value: ChatAutomationDraft }
+// Undo changes the content, never the server identity or optimistic lock version.
+function restoreContent(current: ChatAutomationDraft, { name, trigger, steps }: ChatAutomationDraft) {
+  return { ...current, name, trigger, steps }
+}
+
 function historyReducer(state: History, action: Action): History {
   if (action.type === 'reset') return { past: [], present: action.value, future: [] }
   if (action.type === 'sync') return { ...state, present: action.value }
-  if (action.type === 'undo' && state.past.length) return { past: state.past.slice(0, -1), present: state.past.at(-1)!, future: [state.present, ...state.future] }
-  if (action.type === 'redo' && state.future.length) return { past: [...state.past, state.present], present: state.future[0], future: state.future.slice(1) }
+  if (action.type === 'undo' && state.past.length) return { past: state.past.slice(0, -1), present: restoreContent(state.present, state.past.at(-1)!), future: [state.present, ...state.future] }
+  if (action.type === 'redo' && state.future.length) return { past: [...state.past, state.present], present: restoreContent(state.present, state.future[0]), future: state.future.slice(1) }
   if (action.type === 'replace') return { past: [...state.past.slice(-49), state.present], present: action.value, future: [] }
   return state
 }
@@ -159,18 +164,18 @@ export function ChatAutomationEditor({ workspace, connection, api, editId, onBac
   }, [accountId, api, editId])
 
   const save = useCallback(async (value: ChatAutomationDraft) => {
-    if (!connected || !value.accountId || saving.current || draftSignature(value) === persisted.current) { setSaveState('saved'); return }
+    if (saving.current || !connected || !value.accountId) return
+    if (draftSignature(value) === persisted.current) { setSaveState('saved'); return }
     saving.current = true
     let savedCurrent = false
     setSaveState('saving'); setError('')
     try {
       const saved = await api.post<ChatAutomationDraft>(value.id ? `chat-automations/${value.id}` : 'chat-automations', value)
       persisted.current = draftSignature(saved)
-      const next = latest.current === value ? saved : { ...latest.current, id: saved.id, version: saved.version, status: saved.status,
-        createdAt: saved.createdAt, updatedAt: saved.updatedAt, publishedAt: saved.publishedAt }
+      const next = latest.current === value ? saved : restoreContent(saved, latest.current)
       latest.current = next
       dispatch({ type: 'sync', value: next })
-      setSaveState('saved')
+      setSaveState(draftSignature(next) === persisted.current ? 'saved' : 'saving')
       savedCurrent = true
     } catch (cause) {
       setSaveState('failed'); setError(cause instanceof Error ? cause.message : 'Unable to save this draft.')
@@ -181,14 +186,16 @@ export function ChatAutomationEditor({ workspace, connection, api, editId, onBac
   }, [api, connected])
   useEffect(() => {
     if (!didLoad.current || loading) return
+    if (saving.current) return
     if (draftSignature(draft) === persisted.current) { setSaveState('saved'); return }
+    if (!connected || !draft.accountId) { setSaveState('failed'); return }
     setSaveState('saving')
     const timer = window.setTimeout(() => void save(latest.current), 900)
     return () => window.clearTimeout(timer)
-  }, [draft, loading, save])
+  }, [connected, draft, loading, save])
 
-  const addKeyword = () => {
-    const next = addKeywords(draft.trigger.keywords, keyword)
+  const addKeyword = (input = keyword) => {
+    const next = addKeywords(draft.trigger.keywords, input)
     if (next.length !== draft.trigger.keywords.length) update(value => ({ ...value, trigger: { ...value.trigger, keywords: next } }))
     setKeyword('')
   }
@@ -198,8 +205,9 @@ export function ChatAutomationEditor({ workspace, connection, api, editId, onBac
     return { ...value, steps }
   })
   const publish = async () => {
-    if (publishing || issues.length || !draft.id || saveState !== 'saved' || draftSignature(draft) !== persisted.current) return
+    if (publishing || saving.current || issues.length || !draft.id || saveState !== 'saved' || draftSignature(draft) !== persisted.current) return
     setPublishing(true)
+    setError('')
     try {
       const published = await api.post<ChatAutomationDraft>(`chat-automations/${draft.id}/publish`, { version: draft.version })
       if (published.status !== 'PUBLISHED' || !published.publishedAt) throw new Error('Could not confirm publication.')
@@ -241,12 +249,15 @@ export function ChatAutomationEditor({ workspace, connection, api, editId, onBac
       </div>
       <div className="chat-editor-actions"><span className={`chat-save is-${saveState}`} aria-live="polite">{saveState === 'saving' ? <LoaderCircle /> : saveState === 'failed' ? <CircleAlert /> : <Check />}{saveState === 'saving' ? 'Saving…' : saveState === 'failed' ? 'Unable to save' : 'All changes saved'}</span>
         <button type="button" aria-label="Undo" disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })}><Undo2 /></button><button type="button" aria-label="Redo" disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })}><Redo2 /></button>
-        <button className="chat-test" type="button" onClick={() => setMobileView('preview')}><MonitorSmartphone />Test automation</button>
+        <button className="chat-test" type="button" onClick={() => {
+          setMobileView('preview')
+          requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.chat-phone-composer input')?.select())
+        }}><MonitorSmartphone />Test automation</button>
         <button className="chat-publish" type="button" disabled={publishing || Boolean(issues.length) || !draft.id || saveState !== 'saved'} title={issues[0]?.message} onClick={() => void publish()}>{publishing ? 'Publishing…' : 'Publish'}</button>
         <div className="chat-more-wrap"><button type="button" aria-label="More automation actions" aria-expanded={moreMenu} onClick={() => setMoreMenu(value => !value)}><MoreHorizontal /></button>{moreMenu && <div className="chat-more-menu">
           {draft.status === 'PUBLISHED' && <button type="button" onClick={() => void changeStatus('pause')}>Pause automation</button>}
           {draft.status === 'PAUSED' && <button type="button" onClick={() => void changeStatus('resume')}>Resume automation</button>}
-          <button type="button" disabled={!draft.id} onClick={() => void duplicate()}><Copy />Duplicate</button>
+          <button type="button" disabled={!draft.id || saveState !== 'saved'} onClick={() => void duplicate()}><Copy />Duplicate</button>
           <button className="is-danger" type="button" disabled={!draft.id} onClick={() => void remove()}><Trash2 />Delete</button>
         </div>}</div>
       </div>
@@ -254,13 +265,13 @@ export function ChatAutomationEditor({ workspace, connection, api, editId, onBac
     {error && <div className="chat-editor-alert" role="alert"><CircleAlert /><span>{error}</span>{saveState === 'failed' && <button type="button" onClick={() => void save(draft)}>Retry</button>}<button type="button" aria-label="Dismiss" onClick={() => setError('')}><X /></button></div>}
     <div className="chat-mobile-tabs" role="tablist"><button role="tab" aria-selected={mobileView === 'builder'} onClick={() => setMobileView('builder')}>Builder</button><button role="tab" aria-selected={mobileView === 'preview'} onClick={() => setMobileView('preview')}>Preview</button></div>
     <div className="chat-editor-layout">
-      <main className="chat-builder">
+      <div className="chat-builder">
         <section className="chat-trigger" aria-labelledby="chat-trigger-title"><div className="chat-trigger-heading"><span><Sparkles /></span><div><small>Conversation trigger</small><h1 id="chat-trigger-title">What starts this conversation?</h1><p>Choose the messages that should wake this automation up.</p></div></div>
           <label className="chat-account"><span>Instagram account</span><div><img src={avatar} alt="" /><strong>{connected ? account : 'No account connected'}</strong><small>{connected ? 'Connected to this workspace' : 'Connect Instagram in Settings before publishing'}</small><ChevronDown /></div></label>
-          <fieldset className="chat-match"><legend>Match incoming messages</legend><select value={draft.trigger.mode} onChange={event => update(value => ({ ...value, trigger: { ...value.trigger, mode: event.target.value as ChatAutomationDraft['trigger']['mode'] } }))}>
+          <fieldset className="chat-match"><legend>Match incoming messages</legend><select aria-label="Match incoming messages" value={draft.trigger.mode} onChange={event => update(value => ({ ...value, trigger: { ...value.trigger, mode: event.target.value as ChatAutomationDraft['trigger']['mode'] } }))}>
             <option value="exact">Exact match</option><option value="contains">Contains keyword</option><option value="starts_with">Starts with keyword</option><option value="any">Any incoming message</option>
           </select><label className="chat-check"><input type="checkbox" checked={draft.trigger.caseInsensitive} onChange={event => update(value => ({ ...value, trigger: { ...value.trigger, caseInsensitive: event.target.checked } }))} />Ignore uppercase and lowercase</label></fieldset>
-          {draft.trigger.mode !== 'any' && <div className="chat-keywords"><label htmlFor="chat-keyword-input">Keywords</label><div className="chat-keyword-box">{draft.trigger.keywords.map(value => <span key={value}>{value}<button type="button" aria-label={`Remove ${value}`} onClick={() => update(current => ({ ...current, trigger: { ...current.trigger, keywords: current.trigger.keywords.filter(item => item !== value) } }))}><X /></button></span>)}<input id="chat-keyword-input" value={keyword} placeholder={draft.trigger.keywords.length ? 'Add another…' : 'Type a keyword…'} onChange={event => { const value = event.target.value; if (value.includes(',')) { setKeyword(value); requestAnimationFrame(addKeyword) } else setKeyword(value) }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addKeyword() } }} onBlur={addKeyword} /></div><small>Press Enter or comma after each keyword. Empty and duplicate keywords are ignored.</small></div>}
+          {draft.trigger.mode !== 'any' && <div className="chat-keywords"><label htmlFor="chat-keyword-input">Keywords</label><div className="chat-keyword-box">{draft.trigger.keywords.map(value => <span key={value}>{value}<button type="button" aria-label={`Remove ${value}`} onClick={() => update(current => ({ ...current, trigger: { ...current.trigger, keywords: current.trigger.keywords.filter(item => item !== value) } }))}><X /></button></span>)}<input id="chat-keyword-input" value={keyword} placeholder={draft.trigger.keywords.length ? 'Add another…' : 'Type a keyword…'} onChange={event => { const value = event.target.value; if (value.includes(',')) addKeyword(value); else setKeyword(value) }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addKeyword() } }} onBlur={() => addKeyword()} /></div><small>Press Enter or comma after each keyword. Empty and duplicate keywords are ignored.</small></div>}
         </section>
         <div className="chat-flow-line" aria-hidden="true" />
         <section className="chat-steps" aria-label="Conversation steps">{draft.steps.map((step, index) => <MessageStep key={step.id} step={step} index={index} steps={draft.steps} canDelete={draft.steps.length > 1}
@@ -272,7 +283,7 @@ export function ChatAutomationEditor({ workspace, connection, api, editId, onBac
           {([[ImageIcon, 'Image message'], [Link2, 'Website link'], [Clock3, 'Time delay'], [Bot, 'AI response'], [UserRoundCheck, 'Human handoff']] as const).map(([Icon, label]) => <button type="button" disabled title="Backend execution is not available yet" key={label}><Icon /><span><strong>{label}</strong><small>Coming soon</small></span></button>)}
         </div>}</div>
         {issues.length > 0 && <section className="chat-validation" aria-live="polite"><CircleAlert /><div><strong>{issues.length} item{issues.length === 1 ? '' : 's'} to fix before publishing</strong>{issues.slice(0, 3).map(issue => <p key={issue.field}>{issue.message}</p>)}</div></section>}
-      </main>
+      </div>
       <ChatPreview draft={draft} account={account} avatar={avatar} />
     </div>
   </div>

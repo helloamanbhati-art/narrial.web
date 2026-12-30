@@ -63,6 +63,17 @@ describe('Narrial automations screen', () => {
     expect(markup).toContain('Reply failed')
   })
 
+  it('shows the latest DM delivery result independently of publication', () => {
+    const markup = renderToStaticMarkup(<AutomationsScreen items={[
+      { ...item, id: 'first', chatDelivery: 'waiting' },
+      { ...item, id: 'second', chatDelivery: 'queued' },
+      { ...item, id: 'third', chatDelivery: 'sent' },
+    ]} />)
+    expect(markup).toContain('Waiting for a matching Instagram DM')
+    expect(markup).toContain('Reply queued')
+    expect(markup).toContain('Latest reply accepted by Instagram')
+  })
+
   it('filters new automation options by category', () => {
     expect(filterAutomationOptions('popular')).toHaveLength(4)
     expect(filterAutomationOptions('all')).toHaveLength(4)

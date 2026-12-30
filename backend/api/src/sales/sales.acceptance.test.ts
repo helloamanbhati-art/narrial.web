@@ -15,7 +15,7 @@ import type { Database } from './db.js'
 import { generateDecision, openAiSalesModel } from './model.js'
 import { deliverSalesReply, processSalesInquiry } from './pipeline.js'
 import { recoverRecentComments, startCommentRunner } from './comment-runner.js'
-import { startDmRunner } from './dm-runner.js'
+import { recoverRecentDms, startDmRunner } from './dm-runner.js'
 import { purgeSalesData } from './retention.js'
 import { createSalesRoutes } from './routes.js'
 
@@ -186,10 +186,16 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   const publicReplies: { path: string; message: string }[] = []
   let commentText = 'Price?'
   let recent: Record<string, unknown>[] = []
+  let conversations: unknown[] = []
   let commentTime = new Date(Date.now() - 60_000).toISOString()
   const fetchMeta = vi.fn<typeof fetch>(async (url, init) => {
     expect(init?.headers).toMatchObject({ Authorization: 'Bearer test-token' })
     const path = new URL(String(url)).pathname
+    if (path.endsWith('/conversations')) {
+      expect(path).toMatch(new RegExp(account + '/conversations$'))
+      expect(new URL(String(url)).searchParams.get('platform')).toBe('instagram')
+      return Response.json({ data: conversations })
+    }
     if (path.endsWith('/subscribed_apps')) {
       expect(path).toMatch(new RegExp(account + '/subscribed_apps$'))
       expect(init?.method).toBe('POST')
@@ -437,7 +443,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect(await json(await api('chat-automations/draft'))).toBeNull()
     expect(await json(await api('chat-automations', undefined, other, 'other'))).toEqual([])
     expect((await api('chat-automations', undefined, other)).status).toBe(404)
-    expect(await list()).toMatchObject([{ id: chat.id, name: 'Store welcome', status: 'live', hits: 0, clicks: 0, clickRate: null }])
+    expect(await list()).toMatchObject([{ id: chat.id, name: 'Store welcome', status: 'live', chatDelivery: 'waiting', hits: 0, clicks: 0, clickRate: null }])
     await json(await api(`chat-automations/${chat.id}`, {
       version: publication.version, name: 'Unpublished edit', accountId: account,
       trigger: { mode: 'any', keywords: [], caseInsensitive: true },
@@ -591,6 +597,33 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     } finally { await stopRunner?.() }
     expect(await list()).toContainEqual(expect.objectContaining({ id: all.id, commentDelivery: 'sent' }))
     await json(await api(`comment-automations/${specific.id}/resume`, {}))
+    // A missed DM should reach the same delivery queue exactly once even
+    // with the catalog disabled, repeated polling and a delayed webhook.
+    await json(await api(`chat-automations/${second.id}/pause`, {}))
+    const graphTime = Date.now()
+    const inbound = { id: 'missed-dm', from: { id: customer, username: 'maya' }, to: { data: [{ id: account }] },
+      message: 'HELLO', created_time: new Date(graphTime).toISOString() }
+    conversations = [
+      { ...inbound, id: 'before-publish', created_time: new Date(start).toISOString() },
+      { ...inbound, id: 'unrelated-dm', message: 'unrelated' },
+      { ...inbound, id: 'outbound-dm', from: { id: account } },
+      { ...inbound, id: 'other-account', to: { data: [{ id: '111' }] } },
+      { ...inbound, id: 'old-dm', created_time: new Date(graphTime - 600_000).toISOString() },
+      inbound,
+    ].map(message => ({ messages: { data: [message] } }))
+    const beforeRecovery = posts.length
+    expect(await recoverRecentDms(delivery)).toBe(1)
+    expect(await recoverRecentDms(delivery)).toBe(0)
+    await json(await webhook(dm(inbound.id, inbound.message, graphTime)))
+    expect(await list()).toContainEqual(expect.objectContaining({ id: chat.id, chatDelivery: 'queued' }))
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(true)
+    expect(await list()).toContainEqual(expect.objectContaining({ id: chat.id, chatDelivery: 'sent' }))
+    expect(posts).toHaveLength(beforeRecovery + 1)
+    expect(posts.at(-1)?.[1]).toMatchObject({ recipient: { id: customer }, message: { text: 'Welcome!\n\nReply with: Shop' } })
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(false)
+    expect((await pg.query("select external_event_id from webhook_receipts where not signature_valid and external_event_id like '%-dm'")).rows)
+      .toEqual([{ external_event_id: inbound.id }])
+    await json(await api(`chat-automations/${second.id}/resume`, {}))
     await pg.query("update channel_connections set expires_at=now()-interval '1 day' where id=$1", [connection])
     expect(await list()).toMatchObject(Array(4).fill({ status: 'blocked' }))
     await json(await api(`chat-automations/${chat.id}/pause`, {}))
