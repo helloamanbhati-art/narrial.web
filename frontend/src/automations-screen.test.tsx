@@ -53,6 +53,16 @@ describe('Narrial automations screen', () => {
     expect(idle).not.toContain('automation-trend')
   })
 
+  it('distinguishes waiting for a comment from a reply that failed', () => {
+    const rule = { ...item, type: 'COMMENT_TO_DM' as const }
+    const markup = renderToStaticMarkup(<AutomationsScreen items={[
+      { ...rule, id: 'first', commentDelivery: 'waiting' },
+      { ...rule, id: 'second', commentDelivery: 'failed' },
+    ]} />)
+    expect(markup).toContain('Waiting for a new comment')
+    expect(markup).toContain('Reply failed')
+  })
+
   it('filters new automation options by category', () => {
     expect(filterAutomationOptions('popular')).toHaveLength(4)
     expect(filterAutomationOptions('all')).toHaveLength(4)

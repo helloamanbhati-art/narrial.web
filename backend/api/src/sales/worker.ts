@@ -6,12 +6,14 @@ import { createMetaClient } from '../meta/meta-client.js'
 import { openAiSalesModel } from './model.js'
 import { allowedAccounts, deliverSalesReply, processSalesInquiry, recoverSalesClaims } from './pipeline.js'
 import { purgeSalesData } from './retention.js'
+import { startCommentRunner } from './comment-runner.js'
 
 const config = parseMetaConfig(process.env)
 const db = new Pool({ connectionString: parseDatabaseConfig(process.env).url, connectionTimeoutMillis: 5000 })
 const options = { db, meta: createMetaClient(config), encryptionKey: config.tokenEncryptionKey, accounts: allowedAccounts(process.env),
   trackingOrigin: new URL(config.redirectUri).origin }
 const model = openAiSalesModel(process.env)
+const stopComments = process.env.NARRIAL_COMMENT_RUNNER === 'worker' ? startCommentRunner(options, false) : undefined
 let running = true
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => { running = false })
 let nextRecovery = 0
@@ -35,4 +37,5 @@ while (running) {
     await setTimeout(3000)
   }
 }
+await stopComments?.()
 await db.end()

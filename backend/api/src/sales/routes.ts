@@ -55,7 +55,8 @@ export function createSalesRoutes(options: {
       c.external_account_id as account,c.state,c.granted_scopes as scopes,c.expires_at as expires,
       (k.connection_id is not null) as credentials,
       exists(select 1 from sales_conversations s join sales_inquiries i on (s.workspace_id,s.id)=(i.workspace_id,i.conversation_id)
-        where s.workspace_id=w.id and s.account_id=c.external_account_id and i.kind='COMMENT') as "webhookReceived",
+        join webhook_receipts r on (r.workspace_id,r.id)=(i.workspace_id,i.receipt_id)
+        where s.workspace_id=w.id and s.account_id=c.external_account_id and i.kind='COMMENT' and r.signature_valid) as "webhookReceived",
       exists(select 1 from media_products m join catalog_products p on (p.workspace_id,p.id)=(m.workspace_id,m.product_id)
         join media_items ig on (ig.workspace_id,ig.id)=(m.workspace_id,m.media_id)
         where m.workspace_id=w.id and ig.connection_id=c.id and m.account_id=c.external_account_id

@@ -74,7 +74,7 @@ async function prepare(db: Db, workspace: string, config: CommentAutomation, opt
     from channel_connections c join instagram_connection_credentials k on k.connection_id=c.id
     where c.workspace_id=$1 and c.provider='INSTAGRAM' and c.external_account_id=$2 for share of c,k`, [workspace, config.accountId])
   if (row && !options.accounts.has(config.accountId)) problem(409, 'SENDING_PAUSED',
-    `Sending is disabled. Ask your administrator to add this approved Instagram account (${config.accountId}) to NARRIAL_SALES_SEND_ACCOUNTS on the API and sales worker.`)
+    `Sending is disabled. Ask your administrator to add this approved Instagram account (${config.accountId}) to NARRIAL_SALES_SEND_ACCOUNTS on the API and any sales worker.`)
   if (!row || !canSend(row, config.accountId, options.accounts) || row.encryption_key_version !== 1) {
     problem(409, 'INSTAGRAM_CONNECTION_REQUIRED', 'Reconnect Instagram and grant profile, comment and messaging permissions.')
   }

@@ -1,0 +1,90 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+import { matchesComment, type CommentAutomation } from '@narrial/contracts'
+import { canSend, type SendingAccount } from '../automations/chat-automations.js'
+import { MetaProviderError, type createMetaClient } from '../meta/meta-client.js'
+import { decryptAccessToken } from '../meta/token-encryption.js'
+import { deliverSalesReply, recoverSalesClaims } from './pipeline.js'
+import { storeGraphComments } from './webhook.js'
+
+type Options = Parameters<typeof deliverSalesReply>[0] & {
+  meta: Pick<ReturnType<typeof createMetaClient>, 'recentComments'>
+}
+type ActiveAccount = SendingAccount & {
+  id: string; encrypted_access_token: string; initialization_vector: string; authentication_tag: string; encryption_key_version: number
+  rules: CommentAutomation[]
+}
+
+function report(stage: string, error: unknown) {
+  const code = error instanceof MetaProviderError ? error.diagnostics.metaErrorCode ?? error.diagnostics.httpStatus : undefined
+  console.error(JSON.stringify({ event: 'instagram_comment_runner_error', stage, code }))
+}
+
+// Recover missed notifications from Meta, without turning historical comments
+// into inbox leads or invoking the independent catalog assistant.
+export async function recoverRecentComments({ db, meta, accounts, encryptionKey }: Options, cycle = 0, signal?: AbortSignal) {
+  if (!accounts.size) return 0
+  const { rows } = await db.query<ActiveAccount>(`select c.id,c.state,c.external_account_id,c.expires_at,c.granted_scopes,
+      true as credentials,k.encrypted_access_token,k.initialization_vector,k.authentication_tag,k.encryption_key_version,
+      active.rules from channel_connections c join instagram_connection_credentials k on k.connection_id=c.id
+      join lateral (select jsonb_agg(a.published_config order by a.id) as rules from automations a
+        where (a.workspace_id,a.connection_id)=(c.workspace_id,c.id) and a.status='PUBLISHED'
+          and a.trigger_type='COMMENT_TO_DM' and a.published_version>0
+          and a.published_config->>'accountId'=c.external_account_id) active on active.rules is not null
+      where c.provider='INSTAGRAM' and c.state='ACTIVE' and c.external_account_id=any($1::text[])`, [[...accounts]])
+  let matches = 0
+  for (const row of rows) {
+    const account = row.external_account_id
+    if (signal?.aborted) break
+    if (!canSend(row, account, accounts) || row.encryption_key_version !== 1) continue
+    try {
+      const token = decryptAccessToken({ ciphertext: row.encrypted_access_token, initializationVector: row.initialization_vector,
+        authenticationTag: row.authentication_tag, keyVersion: 1 }, encryptionKey)
+      const targets = [...new Set(row.rules.map(rule => rule.selectedMediaId))]
+      // One recent-media page and at most one extra post per account per cycle.
+      const specific = targets.filter(id => id !== null)
+      const pages: (string | null)[] = targets.includes(null) ? [null] : []
+      if (specific.length) pages.push(specific[cycle % specific.length])
+      const seen = new Set<unknown>()
+      for (const mediaId of pages) {
+        if (signal?.aborted) break
+        const comments = await meta.recentComments(account, mediaId, token)
+        const eligible = comments.filter(comment => {
+          if (seen.has(comment.id) || typeof comment.text !== 'string') return false
+          seen.add(comment.id)
+          const text = comment.text
+          return row.rules.some(rule => (rule.mediaSelectionMode === 'any' || rule.selectedMediaId === comment.media.id) &&
+            matchesComment(text, rule))
+        })
+        matches += await storeGraphComments(db, encryptionKey, account, row.id, eligible)
+      }
+    } catch (error) { report('recent_comments', error) }
+  }
+  if (matches) console.info(JSON.stringify({ event: 'instagram_comments_recovered', matches }))
+  return matches
+}
+
+// Node services only. The API handles just published comment jobs. The full
+// sales worker can also claim them safely via FOR UPDATE SKIP LOCKED.
+export function startCommentRunner(options: Options, embedded = true) {
+  if (!options.accounts.size) return
+  const controller = new AbortController()
+  const { signal } = controller
+  async function loop(stage: string, interval: number, task: () => Promise<unknown>) {
+    while (!signal.aborted) {
+      try {
+        if (await task() === true) continue
+      } catch (error) { report(stage, error) }
+      await sleep(interval, undefined, { signal }).catch(() => undefined)
+    }
+  }
+  let cycle = 0
+  const jobs = [loop('sync', 90_000, () => recoverRecentComments(options, cycle++, signal))]
+  if (embedded) {
+    jobs.push(loop('delivery', 1500, () => deliverSalesReply(options, true)))
+    jobs.push(loop('recovery', 60_000, () => recoverSalesClaims(options.db, options.accounts)))
+  }
+  return async () => {
+    controller.abort()
+    await Promise.all(jobs)
+  }
+}

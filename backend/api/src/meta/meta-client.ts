@@ -191,13 +191,37 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
       }, 'comment_subscription', 5000)
       if (result.success !== true) throw new MetaProviderError({ stage: 'comment_subscription' })
     },
+    // Fetch the first page only. Webhooks remain the primary source for older
+    // posts and high-volume threads. Never follow a response-supplied URL.
+    async recentComments(account: string, mediaId: string | null, token: string) {
+      if (!/^\d{1,30}$/.test(account) || (mediaId !== null && !/^\d{1,30}$/.test(mediaId))) {
+        throw new MetaProviderError({ stage: 'comment_media' })
+      }
+      const url = new URL(mediaId ?? `${account}/media`, config.graphEndpoint)
+      url.searchParams.set('fields', 'id,owner,media_product_type,comments.limit(20){id,from,text,timestamp,parent_id,hidden}')
+      if (!mediaId) url.searchParams.set('limit', '25')
+      const result = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${token}` } }, 'comment_media', 8000)
+      const posts = mediaId ? [result] : result.data
+      if (!Array.isArray(posts)) throw new MetaProviderError({ stage: 'comment_media' })
+      return posts.flatMap((post: unknown) => {
+        if (!isRecord(post) || (mediaId && post.id !== mediaId) || !isRecord(post.owner) || post.owner.id !== account ||
+            !['FEED', 'REELS'].includes(String(post.media_product_type)) || !isRecord(post.comments) || !Array.isArray(post.comments.data)) return []
+        return post.comments.data.flatMap((row: unknown) => {
+          if (!isRecord(row) || row.parent_id || row.hidden || row.is_deleted || !isRecord(row.from)) return []
+          const time = safeIsoDate(row.timestamp)
+          if (!time) return []
+          return [{ id: row.id, from: row.from, text: row.text, time: Date.parse(time),
+            media: { id: post.id, media_product_type: post.media_product_type } }]
+        })
+      })
+    },
     async getSalesComment(commentId: string, accessToken: string) {
       const url = new URL(commentId, config.graphEndpoint)
-      url.searchParams.set('fields', 'id,media,from,timestamp,text,parent_id')
+      url.searchParams.set('fields', 'id,media,from,timestamp,text,parent_id,hidden')
       const row = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${accessToken}` } }, 'sales_comment', 5000)
       const media = isRecord(row.media) ? row.media : {}
       const from = isRecord(row.from) ? row.from : {}
-      return { id: row.id, media: media.id, author: from.id, text: row.text, time: safeIsoDate(row.timestamp), parent: row.parent_id }
+      return { id: row.id, media: media.id, author: from.id, text: row.text, time: safeIsoDate(row.timestamp), parent: row.parent_id, hidden: row.hidden }
     },
     // Unified Login Instagram Private Replies and text Send API share the account's messages edge.
     async sendSalesMessage(input: SalesSendInput): Promise<SalesSendResult> {

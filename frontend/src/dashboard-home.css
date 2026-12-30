@@ -306,6 +306,7 @@
 .automation-identity > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .automation-identity strong { overflow: hidden; color: var(--d-text); font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .automation-identity small { overflow: hidden; color: var(--d-muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.automation-identity .comment-delivery { font-size: 11px; line-height: 1.4; white-space: normal; }
 .automation-status-cell { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
 .automation-status-cell > small { color: var(--d-muted); font-size: 9px; }
 .automation-status { display: flex; align-items: center; gap: 6px; color: var(--d-text); font-size: 10px; font-weight: 550; }

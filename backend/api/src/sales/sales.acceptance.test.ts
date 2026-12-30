@@ -14,6 +14,7 @@ import { decide, type SalesInput } from './decision.js'
 import type { Database } from './db.js'
 import { generateDecision, openAiSalesModel } from './model.js'
 import { deliverSalesReply, processSalesInquiry } from './pipeline.js'
+import { recoverRecentComments, startCommentRunner } from './comment-runner.js'
 import { purgeSalesData } from './retention.js'
 import { createSalesRoutes } from './routes.js'
 
@@ -120,6 +121,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   let commentMedia = media
   const publicReplies: { path: string; message: string }[] = []
   let commentText = 'Price?'
+  let recent: Record<string, unknown>[] = []
   let commentTime = new Date(Date.now() - 60_000).toISOString()
   const fetchMeta = vi.fn<typeof fetch>(async (url, init) => {
     expect(init?.headers).toMatchObject({ Authorization: 'Bearer test-token' })
@@ -134,6 +136,13 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
       expect(init?.method).toBe('POST')
       publicReplies.push({ path, message: JSON.parse(String(init?.body)).message })
       return Response.json({ id: '1990000000000000' + publicReplies.length })
+    }
+    if (new URL(String(url)).searchParams.get('fields')?.includes('comments.limit')) {
+      const page = path.endsWith('/media')
+      expect(path.endsWith(page ? `/${account}/media` : `/${media}`)).toBe(true)
+      const post = { id: page ? commentMedia : media, owner: { id: account }, media_product_type: page ? 'FEED' : 'REELS',
+        comments: { data: recent } }
+      return Response.json(page ? { data: [post] } : post)
     }
     if (new URL(String(url)).searchParams.get('fields')?.includes('owner')) {
       return Response.json({ id: media, owner: { id: account }, media_product_type: 'REELS' })
@@ -386,6 +395,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     commentText = 'PRICE?'
     commentMedia = '18000000000000002'
     await notify('102')
+    expect(await list()).toContainEqual(expect.objectContaining({ id: specific.id, commentDelivery: 'unmatched' }))
     expect(await deliverSalesReply(delivery)).toBe(false)
     const all = { ...specific, id: '34000000-0000-4000-8000-000000000002', mediaSelectionMode: 'any',
       name: 'All comments', keywordMode: 'any', publicReply: { ...specific.publicReply, replies: ['Thanks!'] },
@@ -434,6 +444,39 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     await json(await api(`comment-automations/${all.id}/pause`, {}))
     await json(await api(`comment-automations/${all.id}/resume`, {}))
     expect((await pg.query("select state from reply_actions where type='PUBLIC_REPLY' and state='CANCELLED'")).rows).toHaveLength(2)
+    // Missing webhook on a specific Reel, followed by a late signed duplicate.
+    await json(await api(`comment-automations/${all.id}/pause`, {}))
+    commentText = 'price please'
+    commentTime = new Date().toISOString()
+    const recovered = { id: '108', from: { id: customer }, text: commentText, timestamp: commentTime }
+    recent = [recovered, { ...recovered, id: '109', parent_id: '108' }, { ...recovered, id: '110', hidden: true },
+      { ...recovered, id: '111', from: { id: account } }, { ...recovered, id: '112', text: 'unrelated' },
+      { ...recovered, id: '113', timestamp: new Date(start).toISOString() },
+      { ...recovered, id: '114', timestamp: new Date(start - 600_000).toISOString() }]
+    expect(await recoverRecentComments({ ...delivery, accounts: new Set() })).toBe(0)
+    expect(await recoverRecentComments(delivery)).toBe(1)
+    expect(await recoverRecentComments(delivery)).toBe(0)
+    expect(await list()).toContainEqual(expect.objectContaining({ id: specific.id, commentDelivery: 'queued' }))
+    await notify('108')
+    expect(await deliverSalesReply(delivery, true)).toBe(true)
+    expect(posts.at(-1)?.[1].recipient.comment_id).toBe('108')
+    expect(await deliverSalesReply(delivery, true)).toBe(true)
+    expect(publicReplies.at(-1)?.path).toMatch(/\/108\/replies$/)
+    expect(await deliverSalesReply(delivery, true)).toBe(false)
+    expect((await pg.query("select external_event_id from webhook_receipts where not signature_valid")).rows)
+      .toEqual([{ external_event_id: '108' }])
+    // All posts mode recovers a comment from a different feed post.
+    await json(await api(`comment-automations/${specific.id}/pause`, {}))
+    await json(await api(publish, { ...all, version: 5 }))
+    commentMedia = '18000000000000002'
+    commentText = 'hello!'
+    recent = [{ ...recovered, id: '115', text: commentText, timestamp: new Date().toISOString() }]
+    const stopRunner = startCommentRunner(delivery)
+    try {
+      await vi.waitFor(() => expect(publicReplies.at(-1)?.path).toMatch(/\/115\/replies$/), { timeout: 5000 })
+    } finally { await stopRunner?.() }
+    expect(await list()).toContainEqual(expect.objectContaining({ id: all.id, commentDelivery: 'sent' }))
+    await json(await api(`comment-automations/${specific.id}/resume`, {}))
     await pg.query("update channel_connections set expires_at=now()-interval '1 day' where id=$1", [connection])
     expect(await list()).toMatchObject(Array(4).fill({ status: 'blocked' }))
     await json(await api(`chat-automations/${chat.id}/pause`, {}))

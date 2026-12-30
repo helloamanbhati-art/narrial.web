@@ -6,6 +6,15 @@ import { AutomationSelectionModal, type AutomationOptionId } from './AutomationS
 
 type AutomationStatus = PublishedAutomation['status']
 
+const commentDelivery = {
+  waiting: 'Waiting for a new comment on the selected posts',
+  unmatched: 'Comment received but this rule did not run. Check keywords and overlapping rules.',
+  queued: 'Matched · Reply queued',
+  failed: 'Reply failed · Check Inbox for details',
+  unknown: 'Delivery unconfirmed · Check Instagram before replying again',
+  sent: 'Latest reply accepted by Instagram',
+}
+
 function triggerDescription({ type, mediaId, trigger }: PublishedAutomation) {
   if (type === 'COMMENT_TO_DM') {
     const scope = mediaId ? `Post or Reel ${mediaId}` : 'All posts and Reels'
@@ -117,7 +126,9 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
         {!loading && !error && visibleItems.map(item => <article className="automation-row" key={item.id}>
           <div className="automation-identity">
             <span className="automation-avatar"><img src="/instagram-logo.png" alt="" /></span>
-            <span><strong>{item.name}</strong><small title={triggerDescription(item)}>{triggerDescription(item)}{item.type === 'COMMENT_TO_DM' && ` · ${item.replies.toLocaleString()} ${item.replies === 1 ? 'reply' : 'replies'} sent`}</small></span>
+            <span><strong>{item.name}</strong><small title={triggerDescription(item)}>{triggerDescription(item)}{item.type === 'COMMENT_TO_DM' && ` · ${item.replies.toLocaleString()} ${item.replies === 1 ? 'reply' : 'replies'} sent`}</small>
+              {item.status === 'live' && item.commentDelivery && <small className="comment-delivery">{commentDelivery[item.commentDelivery]}</small>}
+            </span>
           </div>
           <div className="automation-status-cell"><Status status={item.status} /><small>Published {new Date(item.publishedAt).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}</small></div>
           <strong className="automation-number"><span className="sr-only">Hits </span>{item.hits.toLocaleString()}</strong>

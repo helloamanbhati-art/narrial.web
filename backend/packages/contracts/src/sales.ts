@@ -6,6 +6,7 @@ export type PublishedAutomation = {
   trigger: { mode: 'exact' | 'contains' | 'starts_with' | 'any'; keywords: string[] }
   status: 'live' | 'paused' | 'blocked'
   publishedAt: string
+  commentDelivery?: 'waiting' | 'unmatched' | 'queued' | 'failed' | 'sent' | 'unknown'
   hits: number
   dailyHits: number[]
   replies: number

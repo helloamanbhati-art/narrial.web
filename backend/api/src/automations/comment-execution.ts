@@ -24,14 +24,14 @@ export async function executePublishedComment(db: Db, input: IncomingComment) {
   const { rows } = await db.query<{ id: string; published_version: number; published_config: CommentAutomation }>(
     `select id,published_version,published_config from automations
      where workspace_id=$1 and connection_id=$2 and status='PUBLISHED' and trigger_type='COMMENT_TO_DM'
-       and published_version>0 and date_trunc('second',published_at)<=$3
+       and published_version>0 and date_trunc('second',greatest(published_at,updated_at))<=$3
        and published_config->>'accountId'=$4
        and (published_config->>'mediaSelectionMode'='any' or published_config->>'selectedMediaId'=$5)
      order by (published_config->>'mediaSelectionMode'='specific') desc,
        (published_config->>'keywordMode'='keywords') desc,(published_config->>'keywordMatch'='exact') desc,
        published_at desc,id`, [input.workspace,input.connection,input.time,input.account,input.media])
   const rule = rows.find(row => matchesComment(input.body, row.published_config))
-  if (!rule) return
+  if (!rule) return false
   const config = rule.published_config
   const dm = config.directMessage.enabled
   const text = dm ? privateMessage(config) : commentReply(config, input.comment)!
@@ -45,6 +45,7 @@ export async function executePublishedComment(db: Db, input: IncomingComment) {
   await db.query(`insert into automation_executions (workspace_id,automation_id,conversation_id,published_version,current_step_id)
     values ($1,$2,$3,$4,$5)`, [input.workspace,rule.id,input.conversation,rule.published_version,input.inquiry])
   await queueCommentAction(db, input.workspace, input.inquiry, dm ? 'PRIVATE_REPLY' : 'PUBLIC_REPLY', text, delay)
+  return true
 }
 
 export async function checkCommentSend(db: Db, event: {

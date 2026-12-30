@@ -9,6 +9,7 @@ type Publication = SendingAccount & {
   trigger: PublishedAutomation['trigger']
   trigger_type: PublishedAutomation['type']
   media_id: string | null
+  comment_delivery: PublishedAutomation['commentDelivery'] | null
   status: 'PUBLISHED' | 'PAUSED'
   published_at: Date
   buckets: Record<string, number> | null
@@ -47,10 +48,26 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
       a.published_config->>'accountId' as account,a.trigger_type,a.published_config->>'selectedMediaId' as media_id,
       case when a.trigger_type='COMMENT_TO_DM' then a.trigger_config else a.published_config->'trigger' end as trigger,
       c.external_account_id,c.state,c.granted_scopes,c.expires_at,k.connection_id is not null as credentials,
+      case when a.trigger_type='COMMENT_TO_DM' then
+        case when latest.status='COMPLETED' then 'sent'
+          when latest.status='RUNNING' then 'queued'
+          when latest.error_code in ('META_OUTCOME_UNKNOWN','WORKER_INTERRUPTED') then 'unknown'
+          when latest.status='FAILED' then 'failed'
+          when exists (select 1 from sales_inquiries i join sales_conversations s
+            on (s.workspace_id,s.id)=(i.workspace_id,i.conversation_id)
+            where s.workspace_id=a.workspace_id and s.connection_id=a.connection_id and i.kind='COMMENT'
+            and i.occurred_at>=date_trunc('second',a.updated_at)
+            and (a.published_config->>'selectedMediaId' is null or i.media_id=a.published_config->>'selectedMediaId'))
+          then 'unmatched' else 'waiting' end
+      end as comment_delivery,
       activity.buckets,coalesce(activity.hits,0) as hits,coalesce(sends.replies,0) as replies,
       coalesce(sends.clicks,0) as clicks,coalesce(sends.tracked,0) as tracked,coalesce(sends.clicked,0) as clicked
     from automations a join channel_connections c on (c.workspace_id,c.id)=(a.workspace_id,a.connection_id)
     left join instagram_connection_credentials k on k.connection_id=c.id
+    left join lateral (select x.status,x.error_code from automation_executions x
+      where a.trigger_type='COMMENT_TO_DM' and x.workspace_id=a.workspace_id and x.automation_id=a.id
+        and x.published_version=a.published_version and x.started_at>=a.updated_at
+      order by x.started_at desc,x.id desc limit 1) latest on true
     left join activity on activity.automation_id=a.id
     left join sends on sends.automation_id=a.id::text
     where a.workspace_id=$1 and a.channel='INSTAGRAM'
@@ -62,6 +79,7 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
     id: row.id, type: row.trigger_type, mediaId: row.media_id, name: row.name, trigger: row.trigger, publishedAt: row.published_at.toISOString(),
     status: row.status === 'PAUSED' ? 'paused' : canSend(row, row.account, accounts) ? 'live' : 'blocked',
     hits: row.hits, replies: row.replies, clicks: row.clicks,
+    ...(row.comment_delivery ? { commentDelivery: row.comment_delivery } : {}),
     clickRate: row.tracked ? 100 * row.clicked / row.tracked : null,
     dailyHits: Array.from({ length: 7 }, (_, index) => row.buckets?.[6 - index] ?? 0),
   }))

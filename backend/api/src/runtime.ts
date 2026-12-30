@@ -52,5 +52,8 @@ export function createApiRuntime(environment: NodeJS.ProcessEnv = process.env) {
   const server = createApiServer(dependencies)
   const requestHandler = createApiRequestHandler(dependencies)
 
-  return { pool, requestHandler, server }
+  return { pool, requestHandler, server, commentDelivery: {
+    db: pool, meta: metaClient, encryptionKey: metaConfig.tokenEncryptionKey,
+    accounts: allowedAccounts(environment), trackingOrigin: new URL(metaConfig.redirectUri).origin,
+  } }
 }

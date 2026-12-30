@@ -160,13 +160,22 @@ async function checkPublishedChatReply(client: Db, event: Inquiry, claim: Claim,
   return urls.every(url => approvedDestinations.includes(url)) ? null : 'CHAT_REPLY_LINK_NOT_APPROVED'
 }
 
-export async function deliverSalesReply(options: { db: Database; meta: MetaDelivery; encryptionKey: Uint8Array; accounts: ReadonlySet<string>; trackingOrigin: string }): Promise<boolean> {
+// A null $1 is the full sales worker. The embedded runner can only claim
+// and recover published comment jobs for its approved Instagram accounts.
+const claimScope = `($1::text[] is null or exists (select 1 from sales_inquiries i join sales_conversations s
+  on (s.workspace_id,s.id)=(i.workspace_id,i.conversation_id)
+  where (i.workspace_id,i.id)=(q.workspace_id,q.inquiry_id) and i.kind='COMMENT'
+  and i.decision->>'reason_code'='PUBLISHED_COMMENT_AUTOMATION' and s.account_id=any($1)))`
+
+export async function deliverSalesReply(options: { db: Database; meta: MetaDelivery; encryptionKey: Uint8Array; accounts: ReadonlySet<string>; trackingOrigin: string }, commentsOnly = false): Promise<boolean> {
   const { db, meta } = options
   // A crash after this durable claim is ambiguous. A stale claim is never sent again.
   const { rows: [claim] } = await db.query<Claim>(`update reply_actions a set state='CLAIMED',attempts=a.attempts+1,claimed_at=now(),updated_at=now()
-    where a.id=(select id from reply_actions where inquiry_id is not null and state in ('PENDING','RETRYABLE_FAILURE')
-      and (next_attempt_at is null or next_attempt_at<=now()) order by created_at limit 1 for update skip locked)
-    returning id,workspace_id,inquiry_id,type,final_text,attempts,actor_clerk_user_id`)
+    where a.id=(select q.id from reply_actions q where q.inquiry_id is not null and q.state in ('PENDING','RETRYABLE_FAILURE')
+      and (q.next_attempt_at is null or q.next_attempt_at<=now())
+      and ${claimScope}
+      order by q.created_at limit 1 for update of q skip locked)
+    returning id,workspace_id,inquiry_id,type,final_text,attempts,actor_clerk_user_id`, [commentsOnly ? [...options.accounts] : null])
   if (!claim) return false
 
   await transaction(db, async client => {
@@ -228,6 +237,7 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
       return
     }
     if (commentReply && status !== 'RETRYABLE_FAILURE') {
+      if (outcome.status !== 'SENT') console.warn(JSON.stringify({ event: 'instagram_comment_delivery', type: claim.type, status, code: outcome.code }))
       await client.query(`update automation_executions set status=$3,error_code=$4,completed_at=now(),updated_at=now()
         where workspace_id=$1 and current_step_id=$2 and automation_id=$5 and status='RUNNING'`,
       [event.workspace_id, event.id, status === 'SENT' ? 'COMPLETED' : 'FAILED',
@@ -249,7 +259,7 @@ async function sendEligible(meta: MetaDelivery, current: Conversation & {custome
   if (event.kind === 'COMMENT') {
     try {
       const comment = await meta.getSalesComment(event.provider_id, token)
-      if (comment.parent || comment.id !== event.provider_id || comment.media !== event.media_id || comment.author !== current.customer ||
+      if (comment.hidden || comment.parent || comment.id !== event.provider_id || comment.media !== event.media_id || comment.author !== current.customer ||
         typeof comment.text !== 'string' || comment.text.trim().slice(0, 2500) !== event.body ||
         !comment.time || Date.now() - +new Date(comment.time) >= 7 * 24 * hour ||
         +new Date(comment.time) > Date.now() + 60_000) return { status: 'PERMANENT_FAILURE', code: 'COMMENT_INELIGIBLE' }
@@ -260,11 +270,12 @@ async function sendEligible(meta: MetaDelivery, current: Conversation & {custome
     recipient: event.kind === 'COMMENT' ? event.provider_id : current.customer, kind: publicText ? 'PUBLIC_REPLY' : event.kind, token, text })
 }
 
-export async function recoverSalesClaims(db: Db) {
+export async function recoverSalesClaims(db: Db, commentAccounts?: ReadonlySet<string>) {
   await db.query(`with expired as (
     update reply_actions set state='UNKNOWN',last_error_code='WORKER_INTERRUPTED',updated_at=now()
-    where id in (select id from reply_actions where inquiry_id is not null and state='CLAIMED'
-      and claimed_at<now()-interval '2 minutes' for update skip locked)
+    where id in (select q.id from reply_actions q where q.inquiry_id is not null and q.state='CLAIMED'
+      and ${claimScope}
+      and q.claimed_at<now()-interval '2 minutes' for update of q skip locked)
     returning workspace_id,inquiry_id
   ), failed_executions as (
     update automation_executions x set status='FAILED',error_code='WORKER_INTERRUPTED',completed_at=now(),updated_at=now()
@@ -274,5 +285,5 @@ export async function recoverSalesClaims(db: Db) {
     where (i.workspace_id,i.id)=(e.workspace_id,e.inquiry_id) returning i.workspace_id,i.conversation_id
   )
   update sales_conversations s set state='DELIVERY_FAILED',updated_at=now() from inquiries i
-  where (s.workspace_id,s.id)=(i.workspace_id,i.conversation_id) and not s.paused`)
+  where (s.workspace_id,s.id)=(i.workspace_id,i.conversation_id) and not s.paused`, [commentAccounts ? [...commentAccounts] : null])
 }

@@ -117,12 +117,33 @@ export async function acceptWebhook(db: Database, config: MetaConfig, signature:
     problem(403, 'INVALID_WEBHOOK_SIGNATURE', 'Webhook signature did not match.')
   }
   const events = normalizeInstagram(decodeJson(bytes))
+  const matched = await storeInstagramEvents(db, config.tokenEncryptionKey, events)
+  console.info(JSON.stringify({ event: 'instagram_webhook', accepted: events.length,
+    comments: events.filter(e => e.kind === 'COMMENT').length, matched }))
+}
+
+// Only called with authenticated Graph reads. Reuse the receipt key, but
+// record the true source and never pass a fetched comment to catalog automation.
+export async function storeGraphComments(db: Database, key: Uint8Array, account: string, connection: string,
+  comments: { time: number; id: unknown; from: unknown; text: unknown; media: unknown }[]) {
+  const now = Date.now()
+  const entry = comments.filter(row => row.time >= now - 5 * 60_000 && row.time <= now).map(row => ({
+    id: account, time: row.time, changes: [{ field: 'comments', value: row }],
+  }))
+  return storeInstagramEvents(db, key, normalizeInstagram({ object: 'instagram', entry }, now), connection)
+}
+
+const skipRecovery = Symbol('comment no longer eligible')
+
+async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, events: InstagramEvent[], graphConnection?: string) {
+  let matched = 0
   for (const event of events) {
-    await transaction(db, async client => {
+    const queued = await transaction(db, async client => {
       const { rows: [connection] } = await client.query<{ id: string; workspace_id: string; retention_days: number; account_username: string | null }>(
         `select c.id,c.workspace_id,w.retention_days,c.account_username from channel_connections c join workspaces w on w.id=c.workspace_id
          where provider='INSTAGRAM' and external_account_id=$1 and state='ACTIVE' for share of c`, [event.account])
-      if (!connection || (event.username && event.username.toLowerCase() === connection.account_username?.toLowerCase())) return
+      if (!connection || (graphConnection && connection.id !== graphConnection) ||
+          (event.username && event.username.toLowerCase() === connection.account_username?.toLowerCase())) return
       const workspace = connection.workspace_id
       const key = createHash('sha256').update(JSON.stringify([connection.id, event.account, event.kind, event.id])).digest('hex')
       if (event.kind === 'ECHO') {
@@ -140,7 +161,7 @@ export async function acceptWebhook(db: Database, config: MetaConfig, signature:
           values ($1,'INSTAGRAM',$2,$3,true,$4,now()+make_interval(days=>$5),'PROCESSED',now())
           on conflict (provider,deduplication_key) do nothing returning id`,
         [workspace, key, event.id,
-          JSON.stringify(encryptAccessToken(JSON.stringify(event), config.tokenEncryptionKey)), connection.retention_days])
+          JSON.stringify(encryptAccessToken(JSON.stringify(event), encryptionKey)), connection.retention_days])
         if (!received.rows[0]) return
         await client.query(`insert into sales_inquiries (workspace_id,conversation_id,receipt_id,kind,provider_id,body,occurred_at,state)
           values ($1,$2,$3,'HUMAN',$4,$5,$6,'HUMAN')`, [workspace, existing.rows[0].id, received.rows[0].id, event.id, event.body, event.time])
@@ -150,9 +171,9 @@ export async function acceptWebhook(db: Database, config: MetaConfig, signature:
       }
       const receipt = await client.query<{id: string}>(`insert into webhook_receipts
         (workspace_id,provider,deduplication_key,external_event_id,signature_valid,encrypted_body,expires_at)
-        values ($1,'INSTAGRAM',$2,$3,true,$4,now()+make_interval(days=>$5))
+        values ($1,'INSTAGRAM',$2,$3,$6,$4,now()+make_interval(days=>$5))
         on conflict (provider,deduplication_key) do nothing returning id`,
-      [workspace, key, event.id, JSON.stringify(encryptAccessToken(JSON.stringify(event), config.tokenEncryptionKey)), connection.retention_days])
+      [workspace, key, event.id, JSON.stringify(encryptAccessToken(JSON.stringify(event), encryptionKey)), connection.retention_days, !graphConnection])
       if (!receipt.rows[0]) return
       // Serialize queueing with publish and pause before locking the conversation.
       await client.query('select id from workspaces where id=$1 for no key update', [workspace])
@@ -176,12 +197,18 @@ export async function acceptWebhook(db: Database, config: MetaConfig, signature:
         inquiryId: inquiry.rows[0].id, receiptId: receipt.rows[0].id, providerEventId: event.id,
         accountId: event.account, username: event.username, body: event.body,
       })
-      if (event.kind === 'COMMENT' && event.media && !thread.rows[0].paused) await executePublishedComment(client, {
+      const triggered = event.kind === 'COMMENT' && event.media && !thread.rows[0].paused && await executePublishedComment(client, {
         workspace, connection: connection.id, account: event.account, conversation: thread.rows[0].id,
         inquiry: inquiry.rows[0].id, receipt: receipt.rows[0].id, comment: event.id, media: event.media, body: event.body, time: event.time,
       })
+      if (graphConnection && !triggered) throw skipRecovery
       if (event.kind === 'COMMENT') await client.query(`insert into media_items (workspace_id,connection_id,external_media_id,media_type)
         values ($1,$2,$3,$4) on conflict (connection_id,external_media_id) do nothing`, [workspace, connection.id, event.media, event.mediaType])
+      return triggered
+    }).catch(error => {
+      if (error !== skipRecovery) throw error
     })
+    if (queued) matched++
   }
+  return matched
 }
