@@ -211,6 +211,29 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
       const cursor = paging?.next && isRecord(paging.cursors) ? boundedString(paging.cursors.after, 2048) : null
       return { items, nextCursor: cursor === after ? null : cursor }
     },
+    async checkAccountSubscription(account: string, token: string, registerMissing: boolean) {
+      if (!/^\d{1,30}$/.test(account)) throw new MetaProviderError({ stage: 'comment_subscription' })
+      const url = new URL(`${account}/subscribed_apps`, config.graphEndpoint)
+      const headers = { Authorization: `Bearer ${token}` }
+      const read = async () => {
+        const page = await requestJson(fetcher, url, { headers }, 'comment_subscription', 5000)
+        if (!Array.isArray(page.data) || page.data.some(app => !isRecord(app) || typeof app.id !== 'string')) {
+          throw new MetaProviderError({ stage: 'comment_subscription' })
+        }
+        const app = page.data.find(item => item.id === config.appId)
+        if (!app && isRecord(page.paging) && page.paging.next) throw new MetaProviderError({ stage: 'comment_subscription' })
+        return app
+      }
+      let app = await read()
+      const created = !app && registerMissing
+      if (created) {
+        await requestJson(fetcher, url, { method: 'POST', headers,
+          body: new URLSearchParams({ subscribed_fields: 'comments,messages' }) }, 'comment_subscription', 5000)
+        app = await read()
+      }
+      const fields = app?.subscribed_fields
+      return { created, subscribed: Boolean(app), messages: Array.isArray(fields) ? fields.includes('messages') : null }
+    },
     async prepareCommentAutomation(account: string, mediaId: string | null, token: string) {
       const headers = { Authorization: `Bearer ${token}` }
       if (mediaId) {
@@ -249,7 +272,7 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
         })
       })
     },
-    async recentDirectMessages(account: string, token: string, onUsage?: (percent: number) => void) {
+    async recentDirectMessages(account: string, token: string, onUsage?: (percent: number) => void, report = false) {
       if (!/^\d{1,30}$/.test(account)) throw new MetaProviderError({ stage: 'conversations' })
       // Only the latest message per thread. A more recent outbound message
       // means the business may already have replied, including from Instagram.
@@ -259,7 +282,7 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
       url.searchParams.set('fields', 'messages.limit(1){id,created_time,from,to,message}')
       const result = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${token}` } }, 'conversations', 8000, onUsage)
       if (!Array.isArray(result.data)) throw new MetaProviderError({ stage: 'conversations' })
-      return result.data.slice(0, 25).flatMap((thread: unknown) => {
+      const messages = result.data.slice(0, 25).flatMap((thread: unknown) => {
         if (!isRecord(thread) || !isRecord(thread.messages) || !Array.isArray(thread.messages.data)) return []
         const row: unknown = thread.messages.data[0]
         if (!isRecord(row) || !isRecord(row.from) || row.from.id === account || row.is_deleted || row.is_unsupported ||
@@ -270,6 +293,12 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
         return [{ sender: row.from, recipient: { id: account }, timestamp: Date.parse(created),
           message: { mid: row.id, text: row.message } }]
       })
+      if (report) {
+        const latest = Math.max(...messages.map(item => item.timestamp))
+        console.info(JSON.stringify({ event: 'instagram_dm_inbox', threads: result.data.length,
+          inbound: messages.length, latestInboundAgeSec: messages.length ? Math.floor((Date.now() - latest) / 1000) : null }))
+      }
+      return messages
     },
     async getSalesComment(commentId: string, accessToken: string) {
       const url = new URL(commentId, config.graphEndpoint)

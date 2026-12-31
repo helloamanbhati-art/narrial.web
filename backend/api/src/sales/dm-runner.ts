@@ -15,8 +15,8 @@ type ChatAccount = SendingAccount & {
   encryption_key_version: number
 }
 
-export async function recoverRecentDms({ db, meta, accounts, encryptionKey }: Options, signal?: AbortSignal, recovery = new Recovery()) {
-  if (!accounts.size) return 0
+async function publishedAccounts(db: Options['db'], accounts: Options['accounts']) {
+  if (!accounts.size) return []
   const { rows } = await db.query<ChatAccount>(`select c.id,c.state,c.external_account_id,c.expires_at,c.granted_scopes,
       true as credentials,k.encrypted_access_token,k.initialization_vector,k.authentication_tag,k.encryption_key_version
     from channel_connections c join instagram_connection_credentials k on k.connection_id=c.id
@@ -24,15 +24,40 @@ export async function recoverRecentDms({ db, meta, accounts, encryptionKey }: Op
       and exists (select 1 from automations a where (a.workspace_id,a.connection_id)=(c.workspace_id,c.id)
         and a.status='PUBLISHED' and a.trigger_type='INCOMING_MESSAGE' and a.published_version>0
         and a.published_config->>'accountId'=c.external_account_id)`, [[...accounts]])
+  return rows.filter(row => canSend(row, row.external_account_id, accounts) && row.encryption_key_version === 1)
+}
+
+function accountToken(row: ChatAccount, encryptionKey: Uint8Array) {
+  return decryptAccessToken({ ciphertext: row.encrypted_access_token, initializationVector: row.initialization_vector,
+    authenticationTag: row.authentication_tag, keyVersion: 1 }, encryptionKey)
+}
+
+export async function checkDmSubscriptions({ db, meta, accounts, encryptionKey }: Options & {
+  meta: Pick<ReturnType<typeof createMetaClient>, 'checkAccountSubscription'>
+}, registerMissing: boolean) {
+  const rows = await publishedAccounts(db, accounts)
+  console.info(JSON.stringify({ event: 'instagram_dm_accounts', eligible: rows.length }))
+  for (const row of rows) {
+    try {
+      const status = await meta.checkAccountSubscription(row.external_account_id, accountToken(row, encryptionKey), registerMissing)
+      console.info(JSON.stringify({ event: 'instagram_dm_subscription', ...status }))
+    } catch (error) {
+      console.warn(JSON.stringify({ event: 'instagram_dm_subscription_failed',
+        ...(error instanceof MetaProviderError ? error.diagnostics : {}) }))
+    }
+  }
+}
+
+export async function recoverRecentDms({ db, meta, accounts, encryptionKey }: Options, signal?: AbortSignal, recovery = new Recovery(), report = false) {
+  const rows = await publishedAccounts(db, accounts)
   let matches = 0
   for (const row of rows) {
     if (signal?.aborted) break
     const account = row.external_account_id
-    if (!recovery.ready(account) || !canSend(row, account, accounts) || row.encryption_key_version !== 1) continue
+    if (!recovery.ready(account)) continue
     try {
-      const token = decryptAccessToken({ ciphertext: row.encrypted_access_token, initializationVector: row.initialization_vector,
-        authenticationTag: row.authentication_tag, keyVersion: 1 }, encryptionKey)
-      const messages = await meta.recentDirectMessages(account, token, usage => recovery.received(account, usage))
+      const token = accountToken(row, encryptionKey)
+      const messages = await meta.recentDirectMessages(account, token, usage => recovery.received(account, usage), report)
       if (!signal?.aborted) matches += await recovery.store(row.id, messages, item => item.message.mid,
         fresh => storeGraphMessages(db, encryptionKey, account, row.id, fresh, recovery.wake))
     } catch (error) {
@@ -51,7 +76,12 @@ export function startDmRecovery(options: Options, wake?: QueueWake) {
   const controller = new AbortController()
   const { signal } = controller
   const recovery = new Recovery(wake)
-  const done = pollRecovery(signal, dmIntervalMs, () => recoverRecentDms(options, signal, recovery),
+  let first = true
+  const done = pollRecovery(signal, dmIntervalMs, () => {
+    const report = first
+    first = false
+    return recoverRecentDms(options, signal, recovery, report)
+  },
     () => console.error(JSON.stringify({ event: 'instagram_dm_runner_error', stage: 'sync' })))
   return async () => {
     controller.abort()

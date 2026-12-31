@@ -30,6 +30,16 @@ describe('Meta OAuth client', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
+  it('subscribes the approved account once and preserves existing fields on later checks', async () => {
+    const subscribed = { data: [{ id: config.appId, subscribed_fields: ['messages', 'comments', 'mentions'] }] }
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ data: [] })).mockResolvedValueOnce(json({ success: true }))
+      .mockResolvedValueOnce(json(subscribed)).mockResolvedValueOnce(json(subscribed))
+    const client = createMetaClient(config, fetcher)
+    expect(await client.checkAccountSubscription('12345', 'token', true)).toEqual({ created: true, subscribed: true, messages: true })
+    expect(await client.checkAccountSubscription('12345', 'token', true)).toEqual({ created: false, subscribed: true, messages: true })
+    expect(fetcher.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
+  })
+
   it('registers only a missing subscription and checks the result', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(json({ data: [] })).mockResolvedValueOnce(json({ success: true }))
       .mockResolvedValueOnce(json({ data: [subscription] }))

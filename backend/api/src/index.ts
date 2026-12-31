@@ -1,7 +1,7 @@
 import { createApiRuntime } from './runtime.js'
 import { MetaProviderError } from './meta/meta-client.js'
 import { startCommentRunner } from './sales/comment-runner.js'
-import { startDmRunner } from './sales/dm-runner.js'
+import { checkDmSubscriptions, startDmRunner } from './sales/dm-runner.js'
 import { openAiSalesModel } from './sales/model.js'
 
 const port = Number.parseInt(process.env.PORT ?? '3001', 10)
@@ -16,7 +16,10 @@ server.listen(port, host, () => {
   const callback = process.env.NARRIAL_REGISTER_INSTAGRAM_WEBHOOK
   if (callback) {
     void commentDelivery.meta.ensureInstagramWebhook(callback)
-      .then(result => console.info(JSON.stringify({ event: 'instagram_subscription_checked', ...result })))
+      .then(async result => {
+        console.info(JSON.stringify({ event: 'instagram_subscription_checked', ...result }))
+        if (result.active && result.sameCallback && result.messages) await checkDmSubscriptions(commentDelivery, true)
+      })
       .catch(error => console.error(JSON.stringify({ event: 'instagram_subscription_failed',
         ...(error instanceof MetaProviderError ? error.diagnostics : {}) })))
   }
