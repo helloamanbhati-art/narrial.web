@@ -2,6 +2,7 @@ import type { Db } from '../sales/db.js'
 import { object, problem, uuid } from '../sales/db.js'
 import { purchaseUrl } from '../sales/catalog.js'
 import { salesUrls } from '../sales/tracked-links.js'
+import { cancelQueuedReplies } from './automation-actions.js'
 
 export const salesScopes = ['instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages']
 
@@ -256,21 +257,9 @@ export async function setChatAutomationStatus(db: Db, workspace: string, id: str
   if (status === 'PAUSED') {
     await db.query(`update automation_executions set status='FAILED',error_code='AUTOMATION_PAUSED',completed_at=now(),updated_at=now()
       where workspace_id=$1 and automation_id=$2 and status in ('RUNNING','WAITING')`, [workspace, id])
-    await db.query(`with cancelled as (
-      update reply_actions a set state='CANCELLED',last_error_code='AUTOMATION_PAUSED',updated_at=now()
-      from sales_inquiries i where (a.workspace_id,a.inquiry_id)=(i.workspace_id,i.id)
-      and i.workspace_id=$1 and i.decision->>'automation_id'=$2::text
-      and i.decision->>'reason_code'='PUBLISHED_CHAT_AUTOMATION'
-      and a.state in ('PENDING','RETRYABLE_FAILURE','CLAIMED') returning a.inquiry_id
-    ) update sales_inquiries set state='IGNORED',updated_at=now()
-      where workspace_id=$1 and id in (select inquiry_id from cancelled)`, [workspace, id])
+    await cancelQueuedReplies(db, workspace, id, 'INCOMING_MESSAGE', 'AUTOMATION_PAUSED')
   }
   return stored(result.rows[0])
-}
-
-export async function deleteChatAutomation(db: Db, workspace: string, id: string) {
-  const result = await db.query("delete from automations where workspace_id=$1 and id=$2 and trigger_type='INCOMING_MESSAGE'", [workspace, id])
-  if (!result.rowCount) problem(404, 'AUTOMATION_NOT_FOUND', 'Automation not found.')
 }
 
 export async function duplicateChatAutomation(db: Db, workspace: string, actor: string, id: string) {

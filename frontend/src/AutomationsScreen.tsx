@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Filter, Pause, Pencil, Plus, Search, Zap } from 'lucide-react'
+import { Filter, Pause, Pencil, Plus, Search, Trash2, Zap } from 'lucide-react'
 import type { PublishedAutomation } from '../../backend/packages/contracts/src/sales'
 import { automationStatus as statusLabels } from './DashboardHome'
 import { AutomationSelectionModal, type AutomationOptionId } from './AutomationSelectionModal'
@@ -66,13 +66,35 @@ function PublishSuccessDialog({ name, onClose }: { name: string; onClose: () => 
   </dialog>
 }
 
-export function AutomationsScreen({ items = [], loading = false, error = '', onRetry, onToggle, onEdit, onCreateAutomation, saving = false, saveError, publishedName, onDismissPublished }: {
+function DeleteAutomationDialog({ item, onClose, onConfirm }: {
+  item: PublishedAutomation
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => { dialog.current?.showModal() }, [])
+
+  return <dialog className="automation-dialog automation-delete-dialog" ref={dialog} aria-labelledby="automation-delete-title"
+    aria-describedby="automation-delete-details automation-delete-warning" onClose={onClose}>
+    <span className="automation-dialog-icon"><Trash2 aria-hidden="true" /></span>
+    <h2 id="automation-delete-title">Delete “{item.name}”?</h2>
+    <p id="automation-delete-details">{triggerDescription(item)}<br />{statusLabels[item.status]} · Published {new Date(item.publishedAt).toLocaleString()}</p>
+    <p id="automation-delete-warning">This will permanently delete the automation and cancel its queued replies. This can’t be undone.</p>
+    <form method="dialog">
+      <button type="submit">Cancel</button>
+      <button type="submit" className="automation-confirm-delete" onClick={onConfirm}>Delete</button>
+    </form>
+  </dialog>
+}
+
+export function AutomationsScreen({ items = [], loading = false, error = '', onRetry, onToggle, onEdit, onDelete, onCreateAutomation, saving = false, saveError, publishedName, onDismissPublished }: {
   items?: PublishedAutomation[]
   loading?: boolean
   error?: string
   onRetry?: () => void
   onToggle?: (item: PublishedAutomation) => void
   onEdit?: (item: PublishedAutomation) => void
+  onDelete?: (item: PublishedAutomation) => void
   onCreateAutomation?: (type: AutomationOptionId) => void
   saving?: boolean
   saveError?: string
@@ -83,6 +105,7 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
   const [query, setQuery] = useState('')
   const [showStatusFilter, setShowStatusFilter] = useState(false)
   const [showNewAutomation, setShowNewAutomation] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<PublishedAutomation | null>(null)
   const closeNewAutomation = useCallback(() => setShowNewAutomation(false), [])
   const visibleItems = useMemo(() => filterAutomationList(items, filter, query), [filter, items, query])
   const counts = useMemo(() => ({
@@ -143,6 +166,8 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
             {onToggle && item.status === 'blocked' && <button type="button" className="automation-more" aria-label={`Pause ${item.name}`} disabled={saving} onClick={() => onToggle(item)}><Pause /></button>}
             {onToggle && item.status !== 'blocked' && <button className={`automation-switch${item.status === 'live' ? ' is-on' : ''}`} type="button" role="switch" aria-checked={item.status === 'live'} aria-label={`${item.status === 'paused' ? 'Resume' : 'Pause'} ${item.name}`} disabled={saving} onClick={() => onToggle(item)}><i /></button>}
             {onEdit && <button className="automation-more" type="button" aria-label={`Edit ${item.name}`} disabled={saving} onClick={() => onEdit(item)}><Pencil /></button>}
+            {onDelete && <button className="automation-more automation-delete" type="button" title="Delete automation"
+              aria-label={`Delete ${item.name}`} aria-haspopup="dialog" disabled={saving} onClick={() => setDeleteTarget(item)}><Trash2 /></button>}
           </div>
         </article>)}
         {!loading && !error && !visibleItems.length && <div className="automation-empty" role="status">
@@ -153,6 +178,7 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
       </section>
     </div>
     {showNewAutomation && <AutomationSelectionModal onClose={closeNewAutomation} onSelect={onCreateAutomation} />}
+    {deleteTarget && onDelete && <DeleteAutomationDialog item={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={() => onDelete(deleteTarget)} />}
     {publishedName && onDismissPublished && <PublishSuccessDialog name={publishedName} onClose={onDismissPublished} />}
   </>
 }

@@ -43,14 +43,16 @@ describe('Narrial automations screen', () => {
   })
 
   it('renders published names, recorded hits and no invented rate or trend', () => {
-    const markup = renderToStaticMarkup(<AutomationsScreen items={[item]} onToggle={() => {}} onEdit={() => {}} />)
+    const markup = renderToStaticMarkup(<AutomationsScreen items={[item]} onToggle={() => {}} onEdit={() => {}} onDelete={() => {}} />)
     expect(markup).toContain('Pause Welcome flow')
     expect(markup).toContain('Edit Welcome flow')
+    expect(markup).toContain('aria-label="Delete Welcome flow" aria-haspopup="dialog"')
     expect(markup).toContain('Daily hits, oldest first: 0, 0, 0, 0, 0, 2, 6')
     expect(markup).toContain('No tracked messages')
     expect(markup).not.toContain('0.0%')
     const idle = renderToStaticMarkup(<AutomationsScreen items={[{ ...item, hits: 0, dailyHits: Array(7).fill(0) }]} />)
     expect(idle).not.toContain('automation-trend')
+    expect(idle).not.toContain('Delete Welcome flow')
   })
 
   it('distinguishes waiting for a comment from a reply that failed', () => {

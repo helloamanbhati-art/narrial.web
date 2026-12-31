@@ -650,10 +650,27 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect((await pg.query("select external_event_id from webhook_receipts where not signature_valid and external_event_id like '%-dm'")).rows)
       .toEqual([{ external_event_id: inbound.id }])
     await json(await api(`chat-automations/${second.id}/resume`, {}))
+    // Comment 116 is still queued while the DM worker has finished.
+    expect(await list()).toContainEqual(expect.objectContaining({ id: all.id, commentDelivery: 'queued' }))
     await pg.query("update channel_connections set expires_at=now()-interval '1 day' where id=$1", [connection])
     expect(await list()).toMatchObject(Array(4).fill({ status: 'blocked' }))
     await json(await api(`chat-automations/${chat.id}/pause`, {}))
     expect((await api(`chat-automations/${chat.id}/resume`, {})).status).toBe(409)
+
+    const removeComment = `comment-automations/${all.id}/delete`
+    const confirmed = { confirmed: true }
+    expect((await api(removeComment, {})).status).toBe(422)
+    expect((await api(removeComment, confirmed, other, 'other')).status).toBe(404)
+    expect((await api(`chat-automations/${all.id}/delete`, confirmed)).status).toBe(404)
+    expect(await list()).toHaveLength(4)
+    await json(await api(removeComment, confirmed))
+    expect((await pg.query("select state from reply_actions where last_error_code='AUTOMATION_DELETED'")).rows)
+      .toEqual([{ state: 'CANCELLED' }])
+    await json(await api(`chat-automations/${chat.id}/delete`, confirmed))
+    expect(await list()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: second.id }), expect.objectContaining({ id: specific.id }),
+    ]))
+    expect(await list()).toHaveLength(2)
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
     await pg.close()

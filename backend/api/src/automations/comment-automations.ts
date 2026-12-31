@@ -5,6 +5,7 @@ import { inputText, purchaseUrl } from '../sales/catalog.js'
 import { igId, object, problem, uuid, type Db } from '../sales/db.js'
 import { salesUrls } from '../sales/tracked-links.js'
 import { canSend, type SendingAccount } from './chat-automations.js'
+import { cancelQueuedReplies } from './automation-actions.js'
 
 type DeliveryOptions = {
   accounts: ReadonlySet<string>
@@ -141,12 +142,7 @@ export async function changeCommentStatus(db: Db, workspace: string, id: string,
 }
 
 export async function cancelCommentReplies(db: Db, workspace: string, id: string) {
-  await db.query(`with cancelled as (
-    update reply_actions r set state='CANCELLED',last_error_code='AUTOMATION_CHANGED',updated_at=now()
-    from sales_inquiries i where (r.workspace_id,r.inquiry_id)=(i.workspace_id,i.id)
-    and i.workspace_id=$1 and i.decision->>'automation_id'=$2 and i.decision->>'reason_code'='PUBLISHED_COMMENT_AUTOMATION'
-    and r.state in ('PENDING','RETRYABLE_FAILURE','CLAIMED') returning r.inquiry_id
-  ) update sales_inquiries set state='IGNORED',updated_at=now() where workspace_id=$1 and id in (select inquiry_id from cancelled)`, [workspace,id])
+  await cancelQueuedReplies(db, workspace, id, 'COMMENT_TO_DM', 'AUTOMATION_CHANGED')
   await db.query(`update automation_executions set status='FAILED',error_code='AUTOMATION_CHANGED',completed_at=now(),updated_at=now()
     where workspace_id=$1 and automation_id=$2 and status='RUNNING'`, [workspace,id])
 }

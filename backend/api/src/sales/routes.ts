@@ -12,11 +12,11 @@ import { audit, igId, object, problem, transaction, uuid, type Database } from '
 import { decide } from './decision.js'
 import { loadSalesInput, queueSalesReply, validEditedReply } from './pipeline.js'
 import { publishedAutomations } from '../automations/published-automations.js'
+import { deleteAutomation } from '../automations/automation-actions.js'
 import { changeCommentStatus, getCommentAutomation, publishCommentAutomation } from '../automations/comment-automations.js'
 import type { Counts, CountsCache } from '../redis/counts.js'
 import { decodeJson, readBody, type QueueSignals } from './webhook.js'
 import {
-  deleteChatAutomation,
   duplicateChatAutomation,
   getChatAutomation,
   latestDraft,
@@ -356,10 +356,10 @@ export function createSalesRoutes(options: {
         const automation = await getChatAutomation(db, workspace, chatTest[1])
         return simulateChatAutomation(automation, decodeJson(await readBody(request, 8000)))
       }
-      const chatDelete = /^chat-automations\/([^/]+)\/delete$/.exec(path)
-      if (chatDelete) return command('AUTOMATION_MANAGE', async (client, body) => {
+      const removal = /^(chat|comment)-automations\/([^/]+)\/delete$/.exec(path)
+      if (removal) return command('AUTOMATION_MANAGE', async (client, body) => {
         if (object(body).confirmed !== true) problem(422, 'CONFIRM_DELETE', 'Confirm deletion of this automation.')
-        await deleteChatAutomation(client, workspace, chatDelete[1])
+        await deleteAutomation(client, workspace, removal[2], removal[1] === 'comment' ? 'COMMENT_TO_DM' : 'INCOMING_MESSAGE')
         return null
       })
       const chatDuplicate = /^chat-automations\/([^/]+)\/duplicate$/.exec(path)

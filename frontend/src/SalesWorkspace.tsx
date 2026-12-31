@@ -152,16 +152,20 @@ function AutomationDashboard({ api, revision, write, owner, saving, saveError, o
   publishedName: string | null; onPublished: (name: string) => void; onDismissPublished: () => void
 }) {
   const { data, error } = useSalesRead<PublishedAutomation[]>(api, 'automations?range=7d', revision, true)
+  function automationPath(item: PublishedAutomation) {
+    const resource = item.type === 'COMMENT_TO_DM' ? 'comment-automations' : 'chat-automations'
+    return `${resource}/${encodeURIComponent(item.id)}`
+  }
   async function toggleAutomation(item: PublishedAutomation) {
     const resume = item.status === 'paused'
-    const resource = item.type === 'COMMENT_TO_DM' ? 'comment-automations' : 'chat-automations'
-    const saved = await write(`${resource}/${item.id}/${resume ? 'resume' : 'pause'}`, {})
+    const saved = await write(`${automationPath(item)}/${resume ? 'resume' : 'pause'}`, {})
     if (saved && resume) onPublished(item.name)
   }
 
   return <AutomationsScreen items={data} loading={!data && !error} error={error} onRetry={onRetry}
     saving={saving} saveError={saveError} publishedName={publishedName} onDismissPublished={onDismissPublished}
     onEdit={owner ? onEdit : undefined} onToggle={owner ? toggleAutomation : undefined}
+    onDelete={owner ? item => write(`${automationPath(item)}/delete`, { confirmed: true }) : undefined}
     onCreateAutomation={owner ? onCreateAutomation : undefined} />
 }
 
