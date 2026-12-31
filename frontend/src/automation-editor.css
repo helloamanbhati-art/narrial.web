@@ -57,8 +57,7 @@
 .builder-save-error button { border: 0; background: transparent; color: inherit; text-decoration: underline; }
 .is-story-builder .builder-layout { animation: builder-enter .2s ease-out; }
 .is-story-builder .builder-save-state { display: flex; }
-.dash-workspace--story-editor .dash-collapse { z-index: 5; }
-.is-story-builder .builder-header { z-index: 2; padding-inline-start: 46px; }
+.is-story-builder .builder-header { z-index: 2; }
 .builder-card-header { display: flex; align-items: center; }
 .builder-card-header > .builder-card-heading { flex: 1; min-width: 0; }
 .builder-card-header > select { margin: .5rem .875rem .5rem 0; }

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ProductHome, WorkspaceRail } from './ProductHome'
+import { ProductHome, sidebarWheelStep, WorkspaceRail } from './ProductHome'
 import { InstagramConnectionCard } from './InstagramConnectionCard'
 import { InstagramProfileBuilder } from './InstagramProfileBuilder'
 
@@ -40,9 +40,22 @@ describe('Narrial product home', () => {
   it('labels icon-only controls and loading state for assistive technology', () => {
     const markup = renderToStaticMarkup(<ProductHome />)
 
-    expect(markup).toContain('aria-label="Open navigation"')
-    expect(markup).toContain('aria-label="Collapse sidebar"')
+    expect(markup).toContain('aria-label="Close navigation"')
+    expect(markup).not.toContain('Collapse sidebar')
+    expect(markup).not.toContain('dash-collapse')
+    expect(markup).toContain('aria-controls="workspace-sidebar"')
+    expect(markup).toContain('role="separator"')
+    expect(markup).toContain('aria-label="Resize sidebar"')
     expect(markup).toContain('role="status" aria-label="Loading dashboard data"')
+  })
+
+  it('shrinks and expands with the wheel and leaves zoom shortcuts untouched', () => {
+    const wheel = { deltaMode: 0, deltaX: 0, deltaY: 100, ctrlKey: false, metaKey: false }
+    expect(sidebarWheelStep(wheel)).toBeLessThan(0)
+    expect(sidebarWheelStep({ ...wheel, deltaY: -100 })).toBeGreaterThan(0)
+    expect(sidebarWheelStep({ ...wheel, deltaX: 9, deltaY: 1 })).toBe(3)
+    expect(sidebarWheelStep({ ...wheel, ctrlKey: true })).toBe(0)
+    expect(sidebarWheelStep({ ...wheel, metaKey: true })).toBe(0)
   })
 
   it('shows AI Agents as coming soon and prevents navigation', () => {

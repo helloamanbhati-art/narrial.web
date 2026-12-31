@@ -222,8 +222,6 @@
 @media(prefers-reduced-motion:reduce){
 .chat-editor * { scroll-behavior: auto!important; animation-duration: .01ms!important; transition-duration: .01ms!important; }
 }
-.dash-workspace--chat-editor .dash-collapse { position: absolute; left: 14px; top: 23px; z-index: 7; color: var(--d-muted); }
-.dash-workspace--chat-editor .chat-editor-title { padding-left: 30px; }
 .chat-preview-bubble a { display: inline-flex; align-items: center; gap: 5px; color: var(--d-focus); font-weight: 700; text-decoration: none; }
 .chat-preview-bubble a svg { width: 12px; }
 .chat-more-wrap { position: relative; }
