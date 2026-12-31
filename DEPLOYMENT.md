@@ -80,6 +80,16 @@ Set `NARRIAL_SALES_SEND_ACCOUNTS` on both services for approved sending accounts
 
 `npm run start:worker` checks the separate BullMQ foundation via `REDIS_URL`. Instagram sales jobs are persisted in PostgreSQL and consumed by `start:sales-worker`.
 
+### Optional Redis coordination
+
+Use a shared server-only `REDIS_URL` and a unique `NARRIAL_REDIS_ENV` (1-32 lowercase letters, numbers or hyphens) on the API and sales worker. Production requires `rediss://`. All three switches default to `off`. Set each to `on` independently and restart the affected processes.
+
+- `NARRIAL_REDIS_WAKE` publishes after commit and wakes a standalone sales worker. SQL polling covers missed hints.
+- `NARRIAL_REDIS_RECOVERY` coordinates backup Graph reads across pollers. An outage skips these reads while signed webhooks and queued sends continue. For prolonged outages consolidate to one poller before disabling this switch.
+- `NARRIAL_REDIS_SUMMARY` caches historical counts for 12-15 seconds. Access, readiness, queue and review checks stay live.
+
+Inspect `sales_redis` counters in service logs. Run `npm test --workspace @narrial/api -- redis.integration.test` with `NARRIAL_TEST_REDIS_URL` set to an isolated Redis endpoint. See the [Redis plan](docs/tasks/redis/plan.md). BullMQ sales dispatch remains a proposal.
+
 ### Enable Instagram comment replies
 
 1. Build the release with `npm run build`. Stop older API and sales worker processes for the migration. With the target `DATABASE_URL` set in the release environment, run `npm run db:migrate` once. Migration `0008_instagram_comment_replies` allows one private reply and one public reply per comment. Deploy the new API and sales worker together, then the frontend.

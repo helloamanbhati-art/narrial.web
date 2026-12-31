@@ -29,6 +29,7 @@ export class Recovery {
     const failures = (this.cooldown.get(account)?.failures ?? 0) + 1
     const delay = Math.min(300_000, (limited ? 60_000 : 10_000) * 2 ** (failures - 1))
     this.cooldown.set(account, { until: Date.now() + Math.max(delay, info?.retryAfterMs ?? 0), failures })
+    return { limited, retryAfterMs: info?.retryAfterMs }
   }
 
   // Meta returns overlapping pages. Avoid running a transaction for every

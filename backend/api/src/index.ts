@@ -5,7 +5,7 @@ import { checkDmSubscriptions, startDmRunner } from './sales/dm-runner.js'
 import { openAiSalesModel } from './sales/model.js'
 
 const port = Number.parseInt(process.env.PORT ?? '3001', 10)
-const { pool, server, wake, commentDelivery } = createApiRuntime()
+const { pool, server, wake, redis, commentDelivery } = createApiRuntime()
 const stopComments = process.env.NARRIAL_COMMENT_RUNNER === 'worker' ? undefined : startCommentRunner(commentDelivery, true, wake.COMMENT)
 const stopDms = (process.env.NARRIAL_DM_RUNNER ?? process.env.NARRIAL_COMMENT_RUNNER) === 'worker'
   ? undefined : startDmRunner(commentDelivery, openAiSalesModel(process.env), wake.DM)
@@ -28,6 +28,7 @@ server.listen(port, host, () => {
 async function shutdown() {
   server.close()
   await Promise.all([stopComments?.(), stopDms?.()])
+  redis.close()
   await pool.end()
 }
 

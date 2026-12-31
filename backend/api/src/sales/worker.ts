@@ -8,14 +8,16 @@ import { allowedAccounts, deliverSalesReply, processSalesInquiry, recoverSalesCl
 import { purgeSalesData } from './retention.js'
 import { startCommentRunner } from './comment-runner.js'
 import { startDmRecovery } from './dm-runner.js'
+import { createCoordination } from '../redis/coordination.js'
 import { QueueWake } from './queue-wake.js'
 
 const config = parseMetaConfig(process.env)
 const db = new Pool({ connectionString: parseDatabaseConfig(process.env).url, connectionTimeoutMillis: 5000 })
-const options = { db, meta: createMetaClient(config), encryptionKey: config.tokenEncryptionKey, accounts: allowedAccounts(process.env),
+const wake = new QueueWake()
+const redis = createCoordination(process.env, () => wake.notify())
+const options = { db, poll: redis.poll, meta: createMetaClient(config), encryptionKey: config.tokenEncryptionKey, accounts: allowedAccounts(process.env),
   trackingOrigin: new URL(config.redirectUri).origin }
 const model = openAiSalesModel(process.env)
-const wake = new QueueWake()
 const stopComments = process.env.NARRIAL_COMMENT_RUNNER === 'worker' ? startCommentRunner(options, false, wake) : undefined
 const stopDmRecovery = (process.env.NARRIAL_DM_RUNNER ?? process.env.NARRIAL_COMMENT_RUNNER) === 'worker'
   ? startDmRecovery(options, wake) : undefined
@@ -43,4 +45,5 @@ while (!controller.signal.aborted) {
   }
 }
 await Promise.all([stopComments?.(), stopDmRecovery?.()])
+redis.close()
 await db.end()

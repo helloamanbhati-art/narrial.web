@@ -1,3 +1,4 @@
+import { createCoordination } from './redis/coordination.js'
 import { QueueWake } from './sales/queue-wake.js'
 import { parseDatabaseConfig } from '@narrial/database'
 import { Pool } from 'pg'
@@ -46,15 +47,20 @@ export function createApiRuntime(environment: NodeJS.ProcessEnv = process.env) {
     metaClient.getBusinessProfile,
   )
   const currentWorkspace = createCurrentWorkspaceService(createPostgresCurrentWorkspaceStore(pool))
-  const sales = createSalesRoutes({ db: pool, authorizer, identityResolver, connections: connectionStore, meta: metaClient,
+  const redis = createCoordination(environment)
+  const wake = {
+    DM: new QueueWake(() => redis.publish('DM')),
+    COMMENT: new QueueWake(() => redis.publish('COMMENT')),
+  }
+  const sales = createSalesRoutes({ db: pool, wake, counts: redis.counts, authorizer, identityResolver, connections: connectionStore, meta: metaClient,
     encryptionKey: metaConfig.tokenEncryptionKey, accounts: allowedAccounts(environment), aiConfigured: Boolean(openAiSalesModel(environment)) })
-  const wake = { DM: new QueueWake(), COMMENT: new QueueWake() }
   const dependencies = { identityResolver, instagramAuthorization, instagramCallback, instagramStatus, currentWorkspace, corsAllowedOrigins,
     sales, salesLinks: pool, instagramWebhook: { db: pool, config: metaConfig, wake } }
   const server = createApiServer(dependencies)
   const requestHandler = createApiRequestHandler(dependencies)
 
-  return { pool, requestHandler, server, wake, commentDelivery: {
+  return { pool, requestHandler, server, wake, redis, commentDelivery: {
+    poll: redis.poll,
     db: pool, meta: metaClient, encryptionKey: metaConfig.tokenEncryptionKey,
     accounts: allowedAccounts(environment), trackingOrigin: new URL(metaConfig.redirectUri).origin,
   } }

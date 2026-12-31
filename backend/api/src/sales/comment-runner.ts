@@ -1,3 +1,4 @@
+import type { AcquirePoll } from '../redis/poll.js'
 import { QueueWake } from './queue-wake.js'
 import { commentIntervalMs, pollRecovery, Recovery } from './recovery.js'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -9,10 +10,11 @@ import { deliverSalesReply, recoverSalesClaims } from './pipeline.js'
 import { storeGraphComments } from './webhook.js'
 
 type Options = Parameters<typeof deliverSalesReply>[0] & {
+  poll?: AcquirePoll
   meta: Pick<ReturnType<typeof createMetaClient>, 'recentComments'>
 }
 type ActiveAccount = SendingAccount & {
-  id: string; encrypted_access_token: string; initialization_vector: string; authentication_tag: string; encryption_key_version: number
+  workspace_id: string; id: string; encrypted_access_token: string; initialization_vector: string; authentication_tag: string; encryption_key_version: number
   rules: CommentAutomation[]
 }
 
@@ -23,9 +25,9 @@ function report(stage: string, error: unknown) {
 
 // Recover missed notifications from Meta, without turning historical comments
 // into inbox leads or invoking the independent catalog assistant.
-export async function recoverRecentComments({ db, meta, accounts, encryptionKey }: Options, cycle = 0, signal?: AbortSignal, recovery = new Recovery()) {
+export async function recoverRecentComments({ db, meta, accounts, encryptionKey, poll }: Options, cycle = 0, signal?: AbortSignal, recovery = new Recovery()) {
   if (!accounts.size) return 0
-  const { rows } = await db.query<ActiveAccount>(`select c.id,c.state,c.external_account_id,c.expires_at,c.granted_scopes,
+  const { rows } = await db.query<ActiveAccount>(`select c.workspace_id,c.id,c.state,c.external_account_id,c.expires_at,c.granted_scopes,
       true as credentials,k.encrypted_access_token,k.initialization_vector,k.authentication_tag,k.encryption_key_version,
       active.rules from channel_connections c join instagram_connection_credentials k on k.connection_id=c.id
       join lateral (select jsonb_agg(a.published_config order by a.id) as rules from automations a
@@ -38,7 +40,16 @@ export async function recoverRecentComments({ db, meta, accounts, encryptionKey 
     const account = row.external_account_id
     if (signal?.aborted) break
     if (!recovery.ready(account) || !canSend(row, account, accounts) || row.encryption_key_version !== 1) continue
+    const lease = await poll?.(row.workspace_id, row.id, 'COMMENT')
+    if (poll && !lease) continue
+    let failure: ReturnType<Recovery['failed']> | undefined
+    let peak = 0
+    const onUsage = (usage: number) => {
+      peak = Math.max(peak, usage)
+      recovery.received(account, peak)
+    }
     try {
+      if (signal?.aborted) break
       const token = decryptAccessToken({ ciphertext: row.encrypted_access_token, initializationVector: row.initialization_vector,
         authenticationTag: row.authentication_tag, keyVersion: 1 }, encryptionKey)
       const targets = [...new Set(row.rules.map(rule => rule.selectedMediaId))]
@@ -48,8 +59,8 @@ export async function recoverRecentComments({ db, meta, accounts, encryptionKey 
       if (specific.length) pages.push(specific[cycle % specific.length])
       const seen = new Set<unknown>()
       for (const mediaId of pages) {
-        if (signal?.aborted || !recovery.ready(account)) break
-        const comments = await meta.recentComments(account, mediaId, token, usage => recovery.received(account, usage))
+        if (signal?.aborted || !recovery.ready(account) || (lease && Date.now() >= lease.expiresAt)) break
+        const comments = await meta.recentComments(account, mediaId, token, onUsage)
         const eligible = comments.filter(comment => {
           if (seen.has(comment.id) || typeof comment.text !== 'string') return false
           seen.add(comment.id)
@@ -61,8 +72,10 @@ export async function recoverRecentComments({ db, meta, accounts, encryptionKey 
           fresh => storeGraphComments(db, encryptionKey, account, row.id, fresh, recovery.wake))
       }
     } catch (error) {
-      recovery.failed(account, error)
+      failure = recovery.failed(account, error)
       report('recent_comments', error)
+    } finally {
+      await lease?.finish(peak, failure)
     }
   }
   if (matches) console.info(JSON.stringify({ event: 'instagram_comments_recovered', matches }))

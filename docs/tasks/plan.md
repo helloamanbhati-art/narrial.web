@@ -4,6 +4,8 @@ Status: Ready for implementation review
 Approved specification: [`../specs/comment-replier/README.md`](../specs/comment-replier/README.md)
 Detailed task queue: [`todo.md`](todo.md)
 
+The proposed [Redis rollout](redis/plan.md) covers the current Instagram sales pipeline and its relationship to ADR-002.
+
 ## Overview
 
 Build the Instagram-first Comment Replier as a safe multi-tenant product. The MVP connects one Instagram professional account per workspace, ingests text comments, drafts grounded replies from approved knowledge, defaults to human approval, publishes public replies exactly once in effect, and provides an accessible operator inbox with evidence, controls, audit history, and operational metrics.

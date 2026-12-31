@@ -223,18 +223,16 @@ async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, eve
       if (graphConnection && !triggered && !chat) throw skipRecovery
       if (event.kind === 'COMMENT') await client.query(`insert into media_items (workspace_id,connection_id,external_media_id,media_type)
         values ($1,$2,$3,$4) on conflict (connection_id,external_media_id) do nothing`, [workspace, connection.id, event.media, event.mediaType])
-      return event.kind === 'DM' || triggered
+      return { kind: event.kind, triggered: Boolean(triggered) }
     }).catch(error => {
       if (error !== skipRecovery) throw error
     })
     // Wake after each commit, even if later events in the batch stall or fail.
-    if (queued && event.kind === 'DM') {
-      dms++
-      wake?.DM?.notify()
-    } else if (queued) {
-      matched++
-      wake?.COMMENT?.notify()
-    }
+    if (!queued) continue
+    if (queued.kind === 'DM') dms++
+    else if (queued.triggered) matched++
+    // Unmatched comments can still require a standalone catalog decision.
+    wake?.[queued.kind]?.notify()
   }
   return { matched, dms }
 }

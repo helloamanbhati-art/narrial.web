@@ -1,3 +1,4 @@
+import type { AcquirePoll } from '../redis/poll.js'
 import { QueueWake } from './queue-wake.js'
 import { dmIntervalMs, pollRecovery, Recovery } from './recovery.js'
 import { canSend, type SendingAccount } from '../automations/chat-automations.js'
@@ -8,16 +9,17 @@ import { deliverSalesReply, processSalesInquiry, recoverSalesClaims } from './pi
 import { storeGraphMessages } from './webhook.js'
 
 type Options = Parameters<typeof deliverSalesReply>[0] & {
+  poll?: AcquirePoll
   meta: Pick<ReturnType<typeof createMetaClient>, 'recentDirectMessages'>
 }
 type ChatAccount = SendingAccount & {
-  id: string; encrypted_access_token: string; initialization_vector: string; authentication_tag: string
+  workspace_id: string; id: string; encrypted_access_token: string; initialization_vector: string; authentication_tag: string
   encryption_key_version: number
 }
 
 async function publishedAccounts(db: Options['db'], accounts: Options['accounts']) {
   if (!accounts.size) return []
-  const { rows } = await db.query<ChatAccount>(`select c.id,c.state,c.external_account_id,c.expires_at,c.granted_scopes,
+  const { rows } = await db.query<ChatAccount>(`select c.workspace_id,c.id,c.state,c.external_account_id,c.expires_at,c.granted_scopes,
       true as credentials,k.encrypted_access_token,k.initialization_vector,k.authentication_tag,k.encryption_key_version
     from channel_connections c join instagram_connection_credentials k on k.connection_id=c.id
     where c.provider='INSTAGRAM' and c.state='ACTIVE' and c.external_account_id=any($1::text[])
@@ -48,22 +50,33 @@ export async function checkDmSubscriptions({ db, meta, accounts, encryptionKey }
   }
 }
 
-export async function recoverRecentDms({ db, meta, accounts, encryptionKey }: Options, signal?: AbortSignal, recovery = new Recovery(), report = false) {
+export async function recoverRecentDms({ db, meta, accounts, encryptionKey, poll }: Options, signal?: AbortSignal, recovery = new Recovery(), report = false) {
   const rows = await publishedAccounts(db, accounts)
   let matches = 0
   for (const row of rows) {
     if (signal?.aborted) break
     const account = row.external_account_id
     if (!recovery.ready(account)) continue
+    const lease = await poll?.(row.workspace_id, row.id, 'DM')
+    if (poll && !lease) continue
+    let failure: ReturnType<Recovery['failed']> | undefined
+    let peak = 0
+    const onUsage = (usage: number) => {
+      peak = Math.max(peak, usage)
+      recovery.received(account, peak)
+    }
     try {
+      if (signal?.aborted) break
       const token = accountToken(row, encryptionKey)
-      const messages = await meta.recentDirectMessages(account, token, usage => recovery.received(account, usage), report)
+      const messages = await meta.recentDirectMessages(account, token, onUsage, report)
       if (!signal?.aborted) matches += await recovery.store(row.id, messages, item => item.message.mid,
         fresh => storeGraphMessages(db, encryptionKey, account, row.id, fresh, recovery.wake))
     } catch (error) {
-      recovery.failed(account, error)
+      failure = recovery.failed(account, error)
       const code = error instanceof MetaProviderError ? error.diagnostics.metaErrorCode ?? error.diagnostics.httpStatus : undefined
       console.error(JSON.stringify({ event: 'instagram_dm_runner_error', stage: 'conversations', code }))
+    } finally {
+      await lease?.finish(peak, failure)
     }
   }
   if (matches) console.info(JSON.stringify({ event: 'instagram_dms_recovered', matches }))

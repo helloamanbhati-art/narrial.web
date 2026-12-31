@@ -13,7 +13,8 @@ import { decide } from './decision.js'
 import { loadSalesInput, queueSalesReply, validEditedReply } from './pipeline.js'
 import { publishedAutomations } from '../automations/published-automations.js'
 import { changeCommentStatus, getCommentAutomation, publishCommentAutomation } from '../automations/comment-automations.js'
-import { decodeJson, readBody } from './webhook.js'
+import type { Counts, CountsCache } from '../redis/counts.js'
+import { decodeJson, readBody, type QueueSignals } from './webhook.js'
 import {
   deleteChatAutomation,
   duplicateChatAutomation,
@@ -67,6 +68,8 @@ export function createSalesRoutes(options: {
   encryptionKey: Uint8Array
   accounts: ReadonlySet<string>
   aiConfigured: boolean
+  wake?: QueueSignals
+  counts?: CountsCache
 }) {
   const { db } = options
   async function subscribeMessages(workspace: string, account?: string) {
@@ -223,11 +226,8 @@ export function createSalesRoutes(options: {
       if (path === 'summary') {
         await authorize('METRICS_READ')
         const { range, cutoff } = metricCutoff(url.searchParams.get('range'))
-        const totals = db.query<QueueTotals & {
-          handled: number; links: number; commentReplies: number; directMessages: number; newContacts: number
-          attention: number; missingKnowledge: number; aiCalls: number; aiTokens: number
-          trackedMessages: number; clickedMessages: number; linkOpens: number; timeSavedMinutes: number
-        }>(`select
+        type Live = QueueTotals & { attention: number; missingKnowledge: number }
+        const historical = `
           (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null
             and ($2::timestamptz is null or a.sent_at >= $2)) as handled,
           (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null
@@ -254,16 +254,25 @@ export function createSalesRoutes(options: {
             and ($2::timestamptz is null or a.sent_at >= $2)) as "timeSavedMinutes",
           (select count(*)::int from contacts where workspace_id=$1
             and ($2::timestamptz is null or first_seen_at >= $2)) as "newContacts",
+          (select coalesce(sum(ai_calls),0)::int from sales_inquiries where workspace_id=$1
+            and ($2::timestamptz is null or occurred_at >= $2)) as "aiCalls",
+          (select coalesce(sum(ai_tokens),0)::int from sales_inquiries where workspace_id=$1
+            and ($2::timestamptz is null or occurred_at >= $2)) as "aiTokens"`
+        const live = `
           (select count(*)::int from sales_conversations where workspace_id=$1 and state in ('MERCHANT_REVIEW_REQUIRED','DELIVERY_FAILED','HUMAN_HANDLING')) as attention,
           (select count(*)::int from sales_inquiries where workspace_id=$1 and state='REVIEW' and
             decision->>'reason_code' in ('MISSING_POLICY','MISSING_VERIFIED_FACT','VARIANT_NOT_VERIFIED','CATALOG_FACTS_STALE')
             and ($2::timestamptz is null or occurred_at >= $2)) as "missingKnowledge",
-          (select coalesce(sum(ai_calls),0)::int from sales_inquiries where workspace_id=$1
-            and ($2::timestamptz is null or occurred_at >= $2)) as "aiCalls",
-          (select coalesce(sum(ai_tokens),0)::int from sales_inquiries where workspace_id=$1
-            and ($2::timestamptz is null or occurred_at >= $2)) as "aiTokens",
-          ${queueColumns}`, [workspace, cutoff])
-        const [{ rows: [summary] }, automations, status] = await Promise.all([
+          ${queueColumns}`
+        const params = [workspace, cutoff]
+        // Preserve the single totals query when caching is disabled.
+        const totals = options.counts
+          ? Promise.all([
+              options.counts(workspace, range, async () => (await db.query<Counts>(`select ${historical}`, params)).rows[0]),
+              db.query<Live>(`select ${live}`, params),
+            ]).then(([counts, result]) => ({ ...counts, ...result.rows[0] }))
+          : db.query<Counts & Live>(`select ${historical}, ${live}`, params).then(result => result.rows[0])
+        const [summary, automations, status] = await Promise.all([
           totals,
           url.searchParams.get('include') === 'automations' ? publishedAutomations(db, workspace, options.accounts, cutoff) : undefined,
           readiness(workspace),
@@ -466,6 +475,9 @@ export function createSalesRoutes(options: {
         }
         await client.query('update sales_inquiries set state=$3,updated_at=now() where workspace_id=$1 and id=$2',
           [workspace, inquiry.id, action === 'approve' ? 'READY' : 'REJECTED'])
+        return action === 'approve' ? inquiry.kind : null
+      }).then(channel => {
+        if (channel === 'DM' || channel === 'COMMENT') options.wake?.[channel].notify()
         return null
       })
     }

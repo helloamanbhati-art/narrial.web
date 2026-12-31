@@ -5,8 +5,11 @@ import { setTimeout as sleep } from 'node:timers/promises'
 export class QueueWake {
   private next = new AbortController()
 
+  constructor(private readonly publish?: () => void) {}
+
   notify() {
     this.next.abort()
+    this.publish?.()
   }
 
   async wait(stop: AbortSignal, timeoutMs = 1500) {

@@ -3,6 +3,8 @@
 Specification: [`../specs/comment-replier/README.md`](../specs/comment-replier/README.md)
 Plan: [`plan.md`](plan.md)
 
+The [Redis implementation checklist](redis/todo.md) tracks the proposed sales pipeline changes separately from these launch tasks.
+
 ## Execution control
 
 This file is the single source of truth for implementation progress. Update it at

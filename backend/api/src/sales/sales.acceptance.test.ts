@@ -229,10 +229,10 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   const meta = createMetaClient(config, fetchMeta)
   const trackingOrigin = new URL(config.redirectUri).origin
   const delivery = { db, meta, encryptionKey: config.tokenEncryptionKey, accounts: new Set([account]), trackingOrigin }
-  const routes = createSalesRoutes({ ...delivery, authorizer, identityResolver, connections, aiConfigured: true,
+  const wake = { DM: { notify: vi.fn() }, COMMENT: { notify: vi.fn() } }
+  const routes = createSalesRoutes({ ...delivery, wake, counts: (_workspace, _range, load) => load(), authorizer, identityResolver, connections, aiConfigured: true,
     meta: { prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: vi.fn(), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
       mediaType: 'VIDEO', permalink: 'https://www.instagram.com/reel/example/', publishedAt: commentTime }] }) } })
-  const wake = { DM: { notify: vi.fn() }, COMMENT: { notify: vi.fn() } }
   const server = createApiServer({ identityResolver, instagramAuthorization: { authorize: vi.fn() },
     sales: routes, salesLinks: db, instagramWebhook: { db, config, wake } })
   try {
@@ -277,6 +277,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect(wake.COMMENT.notify).not.toHaveBeenCalled()
     await json(await webhook(comment()))
     await json(await webhook(comment()))
+    expect(wake.COMMENT.notify).toHaveBeenCalledTimes(1)
     await json(await api('automation', { enabled: true }))
     expect(await processSalesInquiry(db)).toBe(true)
     expect(await processSalesInquiry(db)).toBe(false)
@@ -373,9 +374,11 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     const review = await json<{ messages: { id: string; decision: SalesDecision; state: string }[] }>(await api(`conversations/${thread.id}`))
     const draft = review.messages.at(-1)!
     expect(draft.state).toBe('REVIEW')
+    wake.COMMENT.notify.mockClear()
     expect((await api(`inquiries/${draft.id}/review`, { action: 'approve', text: 'It is free.' })).status).toBe(422)
     await json(await api(`inquiries/${draft.id}/review`, { action: 'approve', text: 'Hi! ' + draft.decision.reply_text }))
     expect(await deliverSalesReply(delivery)).toBe(true)
+    expect(wake.COMMENT.notify).toHaveBeenCalledTimes(1)
     expect(posts.at(-1)?.[1].message.text).toContain('Hi! Reef sandal is ₹1,350')
     const echo = { object: 'instagram', entry: [{ id: account, messaging: [{ sender: { id: account },
       recipient: { id: customer }, timestamp: start + 7000, message: { mid: 'manual-echo', text: 'I can help with this.', is_echo: true } }] }] }
@@ -520,7 +523,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     await json(await api(publish, all))
     commentMedia = media
     const beforeComments = posts.length
-    expect(wake.COMMENT.notify).not.toHaveBeenCalled()
+    wake.COMMENT.notify.mockClear()
     await notify('103')
     await notify('103')
     expect(wake.COMMENT.notify).toHaveBeenCalledTimes(1)
