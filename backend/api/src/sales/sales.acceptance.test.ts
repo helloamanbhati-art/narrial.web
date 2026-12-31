@@ -230,8 +230,10 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   const trackingOrigin = new URL(config.redirectUri).origin
   const delivery = { db, meta, encryptionKey: config.tokenEncryptionKey, accounts: new Set([account]), trackingOrigin }
   const wake = { DM: { notify: vi.fn() }, COMMENT: { notify: vi.fn() } }
+  const portrait = 'https://scontent.cdninstagram.com/customer.jpg'
+  const getContactPicture = vi.fn().mockResolvedValue(portrait)
   const routes = createSalesRoutes({ ...delivery, wake, counts: (_workspace, _range, load) => load(), authorizer, identityResolver, connections, aiConfigured: true,
-    meta: { prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: vi.fn(), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
+    meta: { getContactPicture, prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: vi.fn(), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
       mediaType: 'VIDEO', permalink: 'https://www.instagram.com/reel/example/', publishedAt: commentTime }] }) } })
   const server = createApiServer({ identityResolver, instagramAuthorization: { authorize: vi.fn() },
     sales: routes, salesLinks: db, instagramWebhook: { db, config, wake } })
@@ -278,6 +280,10 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     await json(await webhook(comment()))
     await json(await webhook(comment()))
     expect(wake.COMMENT.notify).toHaveBeenCalledTimes(1)
+    const [contact] = await json<{ id: string }[]>(await api('contacts'))
+    const photoPath = 'contacts/' + contact.id + '/picture'
+    expect(await json(await api(photoPath))).toEqual({ profilePictureUrl: null })
+    expect(getContactPicture).not.toHaveBeenCalled()
     await json(await api('automation', { enabled: true }))
     expect(await processSalesInquiry(db)).toBe(true)
     expect(await processSalesInquiry(db)).toBe(false)
@@ -310,6 +316,13 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect(posts[1][1].message.text).toContain('Reef sandal')
     const [thread] = await json<{id: string}[]>(await api('conversations'))
     expect((await api('contacts', undefined, other)).status).toBe(404)
+    expect((await api(photoPath, undefined, other)).status).toBe(404)
+    expect(await json(await api(photoPath, undefined, other, 'other'))).toEqual({ profilePictureUrl: null })
+    expect(getContactPicture).not.toHaveBeenCalled()
+    expect(await json(await api(photoPath))).toEqual({ profilePictureUrl: portrait })
+    expect(await json(await api(photoPath))).toEqual({ profilePictureUrl: portrait })
+    expect(getContactPicture).toHaveBeenCalledWith(customer, 'test-token')
+    expect(getContactPicture).toHaveBeenCalledTimes(1)
     expect(await json(await api('contacts', undefined, other, 'other'))).toEqual([])
     expect(await json(await api('contacts'))).toMatchObject([{
       instagramId: customer, username: 'test.customer', sourceKind: 'COMMENT', mediaId: media,

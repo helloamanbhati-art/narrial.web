@@ -113,14 +113,35 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
   </section>
 }
 
+// Limit profile reads independently of the contacts list and its periodic refresh.
+function contactPictureLoader(api: SalesApi) {
+  const waiting: Array<() => void> = []
+  let active = 0
+  return async (id: string, signal: AbortSignal) => {
+    if (active >= 3) await new Promise<void>(resolve => waiting.push(resolve))
+    else active++
+    try {
+      if (signal.aborted) return null
+      const { profilePictureUrl } = await api.get<{ profilePictureUrl: string | null }>(
+        'contacts/' + encodeURIComponent(id) + '/picture', signal)
+      return profilePictureUrl
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else active--
+    }
+  }
+}
+
 function ContactsDashboard({ api, revision, canExport, connected, onRetry }: {
   api: SalesApi; revision: number; canExport: boolean; connected: boolean; onRetry: () => void
 }) {
+  const loadPicture = useMemo(() => connected ? contactPictureLoader(api) : undefined, [api, connected])
   const contacts = useSalesRead<InstagramContact[]>(api, 'contacts', revision, true)
   // Instagram previews are optional. Keep saved contacts usable during a provider outage.
   const needsMedia = connected && contacts.data?.some(contact => contact.mediaId)
   const media = useSalesRead<InstagramMedia[]>(api, needsMedia ? 'media' : null, revision)
-  return <ContactsScreen items={contacts.data} error={contacts.error} media={media.data}
+  return <ContactsScreen loadPicture={loadPicture} items={contacts.data} error={contacts.error} media={media.data}
     canExport={canExport} onRetry={onRetry} />
 }
 

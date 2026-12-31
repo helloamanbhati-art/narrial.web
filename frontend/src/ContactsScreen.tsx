@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownToLine,
   ChevronDown,
@@ -30,6 +30,45 @@ function lastInteraction(timestamp: string) {
   return calendar.format(new Date(timestamp))
 }
 
+type LoadPicture = (id: string, signal: AbortSignal) => Promise<string | null>
+
+export function ContactAvatar({ username, picture }: { username: string | null; picture: string | null }) {
+  const [failed, setFailed] = useState<string>()
+  return <span className="contact-avatar" aria-hidden="true">
+    {picture && picture !== failed
+      ? <img src={picture} alt="" referrerPolicy="no-referrer" onError={() => setFailed(picture)} />
+      : username?.[0]?.toUpperCase() || <ContactRound />}
+  </span>
+}
+
+function ContactIdentity({ contact, loadPicture }: { contact: Contact; loadPicture?: LoadPicture }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [picture, setPicture] = useState<string | null>(null)
+  const eligible = contact.directMessages > 0
+  useEffect(() => {
+    setPicture(null)
+    if (!eligible || !loadPicture || !ref.current) return
+    const controller = new AbortController()
+    const load = () => {
+      void loadPicture(contact.id, controller.signal).then(url => {
+        if (!controller.signal.aborted) setPicture(url)
+      }).catch(() => { /* The saved contact remains usable without a picture. */ })
+    }
+    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return
+      observer?.disconnect()
+      load()
+    }, { rootMargin: '100px' })
+    if (observer) observer.observe(ref.current)
+    else load()
+    return () => { observer?.disconnect(); controller.abort() }
+  }, [contact.id, eligible, loadPicture])
+  return <div className="contact-identity" ref={ref}>
+    <ContactAvatar username={contact.username} picture={eligible && loadPicture ? picture : null} />
+    <strong title={contact.handle}>{contact.handle}</strong>
+  </div>
+}
+
 function ContactSource({ contact }: { contact: Contact }) {
   const Icon = contact.mediaId ? ImageIcon : contact.sourceKind === 'DM' ? Mail : MessageCircle
   const content = <>
@@ -54,7 +93,8 @@ function downloadContacts(contacts: Contact[]) {
   URL.revokeObjectURL(url)
 }
 
-export function ContactsScreen({ items, media, error, canExport, onRetry }: {
+export function ContactsScreen({ items, media, error, canExport, onRetry, loadPicture }: {
+  loadPicture?: LoadPicture
   items?: InstagramContact[]; media?: InstagramMedia[]; error?: string; canExport?: boolean; onRetry?: () => void
 }) {
   const [filter, setFilter] = useState<ContactFilter>('all')
@@ -133,8 +173,7 @@ export function ContactsScreen({ items, media, error, canExport, onRetry }: {
         {visibleContacts.map(contact => <article className="contact-row" key={contact.id}>
           <span className="contact-check"><input type="checkbox" aria-label={`Select ${contact.username ? contact.handle : contact.instagramId}`}
             checked={selected.has(contact.id)} onChange={event => selectContacts([contact], event.target.checked)} /></span>
-          <div className="contact-identity"><span className="contact-avatar" aria-hidden="true">{contact.username?.[0]?.toUpperCase() || <ContactRound />}</span>
-            <strong title={contact.handle}>{contact.handle}</strong></div>
+          <ContactIdentity contact={contact} loadPicture={loadPicture} />
           <ContactSource contact={contact} />
           <div className="contact-last"><strong title={new Date(contact.lastSeenAt).toLocaleString()}>{lastInteraction(contact.lastSeenAt)}</strong>
             <small>Joined {calendar.format(new Date(contact.firstSeenAt))}</small></div>

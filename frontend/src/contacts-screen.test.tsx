@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ContactsScreen } from './ContactsScreen'
+import { ContactAvatar, ContactsScreen } from './ContactsScreen'
 import { contactsCsv, filterContacts, prepareContacts } from './contacts'
 import { ProductHome } from './ProductHome'
 
@@ -15,6 +15,15 @@ const reel = {
 }
 
 describe('contacts screen', () => {
+  it('renders a contact portrait with a private referrer policy and a fallback when unavailable', () => {
+    const url = 'https://scontent.cdninstagram.com/portrait.jpg'
+    const avatar = renderToStaticMarkup(<ContactAvatar username="customer" picture={url} />)
+    expect(avatar).toContain(url)
+    expect(avatar).toContain('no-referrer')
+    expect(avatar).not.toContain('>C<')
+    expect(renderToStaticMarkup(<ContactAvatar username="customer" picture={null} />)).toContain('>C<')
+  })
+
   it('shows no demo records while loading the workspace', () => {
     const markup = renderToStaticMarkup(<ProductHome initialPage="inbox" />)
 

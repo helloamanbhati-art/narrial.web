@@ -150,6 +150,16 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
         expiresAt: expiresIn === null ? null : new Date(Date.now() + expiresIn * 1000),
       }
     },
+    async getContactPicture(senderId: string, accessToken: string): Promise<string | null> {
+      if (!/^\d{1,30}$/.test(senderId)) return null
+      const url = new URL(senderId, config.graphEndpoint)
+      // Messaging profiles use a different field from the connected business.
+      url.searchParams.set('fields', 'profile_pic')
+      const profile = await requestJson(fetcher, url, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }, 'profile_picture', 3000)
+      return profile.id === senderId ? profilePictureUrl(profile.profile_pic) : null
+    },
     async getProfilePictureUrl(accountId: string, accessToken: string): Promise<string | null> {
       if (!/^\d{1,30}$/.test(accountId)) return null
 

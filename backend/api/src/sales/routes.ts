@@ -7,7 +7,7 @@ import type { InstagramConnectionStore } from '../meta/connection-store.js'
 import { MetaProviderError, type createMetaClient } from '../meta/meta-client.js'
 import { decryptAccessToken } from '../meta/token-encryption.js'
 import { catalog, inputText, knowledge, saveKnowledge, saveProduct } from './catalog.js'
-import { instagramContacts } from './contacts.js'
+import { createContactPictureLookup, instagramContacts } from './contacts.js'
 import { audit, igId, object, problem, transaction, uuid, type Database } from './db.js'
 import { decide } from './decision.js'
 import { loadSalesInput, queueSalesReply, validEditedReply } from './pipeline.js'
@@ -64,7 +64,7 @@ export function createSalesRoutes(options: {
   authorizer: WorkspaceAuthorizer
   identityResolver: IdentityResolver
   connections: InstagramConnectionStore
-  meta: Pick<ReturnType<typeof createMetaClient>, 'getBusinessProfile' | 'getActiveStories' | 'prepareCommentAutomation'>
+  meta: Pick<ReturnType<typeof createMetaClient>, 'getContactPicture' | 'getBusinessProfile' | 'getActiveStories' | 'prepareCommentAutomation'>
   encryptionKey: Uint8Array
   accounts: ReadonlySet<string>
   aiConfigured: boolean
@@ -72,6 +72,7 @@ export function createSalesRoutes(options: {
   counts?: CountsCache
 }) {
   const { db } = options
+  const contactPicture = createContactPictureLookup(db, options.meta.getContactPicture, options.encryptionKey)
   async function subscribeMessages(workspace: string, account?: string) {
     const connection = await options.connections.get(workspace)
     if (!connection?.encryptedToken || connection.status.state !== 'ACTIVE' ||
@@ -286,6 +287,11 @@ export function createSalesRoutes(options: {
           ...queueStatus(summary),
           readiness: status,
         }
+      }
+      const picture = /^contacts\/([^/]+)\/picture$/.exec(path)
+      if (picture && uuid.test(picture[1])) {
+        await authorize('INBOX_READ')
+        return { profilePictureUrl: await contactPicture(workspace, picture[1]) }
       }
       if (path === 'contacts') {
         await authorize('INBOX_READ')

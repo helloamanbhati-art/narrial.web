@@ -18,6 +18,23 @@ const allRequiredScopes = [
 ]
 
 describe('Meta OAuth client', () => {
+  it('requests the messaging profile picture and only accepts an Instagram CDN image for that sender', async () => {
+    const picture = 'https://scontent.cdninstagram.com/portrait.jpg'
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(json({ id: '123', profile_pic: picture }))
+      .mockResolvedValueOnce(json({ id: '123', profile_pic: 'https://example.com/another.jpg' }))
+      .mockResolvedValueOnce(json({ id: '456', profile_pic: picture }))
+    const meta = createMetaClient(config, fetcher)
+    expect(await meta.getContactPicture('123', 'test-token')).toBe(picture)
+    const [url, init] = fetcher.mock.calls[0]
+    expect(new URL(url).searchParams.get('fields')).toBe('profile_pic')
+    expect(init.headers.Authorization).toBe('Bearer test-token')
+    expect(await meta.getContactPicture('123', 'test-token')).toBeNull()
+    expect(await meta.getContactPicture('123', 'test-token')).toBeNull()
+    expect(await meta.getContactPicture('../me', 'test-token')).toBeNull()
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
   const callback = 'https://api.example.com/api/webhooks/instagram'
   const subscription = { object: 'instagram', callback_url: callback, active: true,
     fields: [{ name: 'messages' }, { name: 'comments' }] }
