@@ -3,6 +3,15 @@ import type { Pool, PoolClient } from 'pg'
 export type Db = Pick<PoolClient, 'query'>
 export type Database = Db & Pick<Pool, 'connect'>
 
+// The conversation timestamp also advances on public comments. Only a later
+// message in the private thread can supersede a pending DM.
+export async function hasNewerMessage(db: Db, workspace: string, conversation: string, time: Date) {
+  const result = await db.query(`select 1 from sales_inquiries
+    where workspace_id=$1 and conversation_id=$2 and kind in ('DM','HUMAN') and occurred_at>$3 limit 1`,
+  [workspace, conversation, time])
+  return result.rows.length > 0
+}
+
 export async function transaction<T>(db: Database, fn: (client: Db) => Promise<T>): Promise<T> {
   const client = await db.connect()
   try {

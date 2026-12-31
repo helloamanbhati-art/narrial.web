@@ -2,7 +2,7 @@ import type { CatalogProduct, SalesDecision } from '@narrial/contracts'
 import type { createMetaClient, SalesSendResult } from '../meta/meta-client.js'
 import { decryptAccessToken } from '../meta/token-encryption.js'
 import { freshnessMs, knowledge } from './catalog.js'
-import { transaction, uuid, type Database, type Db } from './db.js'
+import { hasNewerMessage, transaction, uuid, type Database, type Db } from './db.js'
 import { generateDecision, type SalesModel } from './model.js'
 import { salesPromptVersion } from './instructions.js'
 import { salesUrls, trackReplyLinks } from './tracked-links.js'
@@ -61,7 +61,7 @@ export async function processSalesInquiry(db: Database, model?: SalesModel, dmAc
     const { rows: [conversation] } = await client.query<Conversation>(`select * from sales_conversations where workspace_id=$1 and id=$2 for update`, [workspace, event.conversation_id])
     // A newer message supersedes this one. Preserve its text for the next turn
     // without ranking the entire catalog or consulting the model for this turn.
-    if (+new Date(event.occurred_at) < +new Date(conversation.last_inbound_at)
+    if (await superseded(client, event, conversation)
       || (event.kind === 'DM' && Date.now() - +new Date(event.occurred_at) >= 24 * hour)) {
       await recordDecision(client, event, 'IGNORED', { intent: 'unrelated', action: 'no_reply', product_ids: [], fact_references: [],
         reply_text: '', reason_code: 'SUPERSEDED_EVENT', evidence: salesPromptVersion }, 0, 0)
@@ -169,6 +169,11 @@ export function validEditedReply(text: string, original: string) {
     (text === original || ['Hi! ', 'Hello! ', 'Thanks for asking! ', 'नमस्ते! '].some(greeting => text === greeting + original))
 }
 
+async function superseded(client: Db, event: Inquiry, conversation: Conversation) {
+  if (+new Date(event.occurred_at) >= +new Date(conversation.last_inbound_at)) return false
+  return event.kind !== 'DM' || hasNewerMessage(client, event.workspace_id, event.conversation_id, event.occurred_at)
+}
+
 async function checkPublishedChatReply(client: Db, event: Inquiry, claim: Claim, conversation: Conversation) {
   const decision = event.decision
   if (event.kind !== 'DM' || !decision?.automation_id || !uuid.test(decision.automation_id)
@@ -233,7 +238,7 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
     if (!current || !connection || current.account_id !== connection.external_account_id || connection.state !== 'ACTIVE' ||
       (connection.expires_at && +connection.expires_at <= Date.now()) || !salesScopes.every(scope => connection.granted_scopes.includes(scope))) outcome = fail('CONNECTION_NOT_READY')
     else if (!options.accounts.has(current.account_id) || current.paused || (!chatReply && !commentReply && !manual && (!workspace.is_automation_enabled || current.approval_required))) outcome = fail('SENDING_PAUSED')
-    else if (event.state !== 'READY' || (!commentReply && +new Date(event.occurred_at) < +new Date(current.last_inbound_at))) outcome = fail('SUPERSEDED_EVENT')
+    else if (event.state !== 'READY' || (!commentReply && await superseded(client, event, current))) outcome = fail('SUPERSEDED_EVENT')
     else {
       const verified = commentReply ? await checkCommentSend(client, event, current, claim) : null
       nextPublicReply = verified?.next ?? null

@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { MetaConfig } from '../meta/config.js'
 import { encryptAccessToken } from '../meta/token-encryption.js'
-import { igId, object, problem, transaction, type Database } from './db.js'
+import { hasNewerMessage, igId, object, problem, transaction, type Database } from './db.js'
 import { executePublishedChatAutomation } from '../automations/chat-execution.js'
 import { executePublishedComment } from '../automations/comment-execution.js'
 
@@ -204,7 +204,8 @@ async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, eve
         on conflict (connection_id,account_id,contact_id) do update set
         last_inbound_at=greatest(sales_conversations.last_inbound_at,excluded.last_inbound_at),updated_at=now() returning id,paused,last_inbound_at`,
       [workspace, connection.id, event.account, contact.rows[0].id, event.time])
-      if (graphConnection && event.kind === 'DM' && +thread.rows[0].last_inbound_at > +event.time) throw skipRecovery
+      if (graphConnection && event.kind === 'DM' && +thread.rows[0].last_inbound_at > +event.time &&
+          await hasNewerMessage(client, workspace, thread.rows[0].id, event.time)) throw skipRecovery
       const inquiry = await client.query<{id: string}>(`insert into sales_inquiries
         (workspace_id,conversation_id,receipt_id,kind,provider_id,media_id,body,occurred_at)
         values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,

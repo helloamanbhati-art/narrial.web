@@ -617,6 +617,9 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
       inbound,
     ].map(message => ({ messages: { data: [message] } }))
     const beforeRecovery = posts.length
+      // A public comment from this customer arrived before the missed DM was recovered.
+      commentText = 'unrelated'
+      await json(await webhook(comment('116', account, graphTime + 1500)))
     notified.mockClear()
     expect(await recoverRecentDms(delivery, undefined, new Recovery(signal))).toBe(1)
     expect(await recoverRecentDms(delivery, undefined, new Recovery(signal))).toBe(0)

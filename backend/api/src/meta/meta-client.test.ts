@@ -18,6 +18,51 @@ const allRequiredScopes = [
 ]
 
 describe('Meta OAuth client', () => {
+  const callback = 'https://api.example.com/api/webhooks/instagram'
+  const subscription = { object: 'instagram', callback_url: callback, active: true,
+    fields: [{ name: 'messages' }, { name: 'comments' }] }
+
+  it('preserves an existing Instagram callback, even if inactive', async () => {
+    const fetcher = vi.fn().mockResolvedValue(json({ data: [{ ...subscription, active: false, callback_url: 'https://other.example' }] }))
+    expect(await createMetaClient(config, fetcher).ensureInstagramWebhook(callback)).toEqual({
+      created: false, active: false, sameCallback: false, messages: true, comments: true,
+    })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('registers only a missing subscription and checks the result', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ data: [] })).mockResolvedValueOnce(json({ success: true }))
+      .mockResolvedValueOnce(json({ data: [subscription] }))
+    expect(await createMetaClient(config, fetcher).ensureInstagramWebhook(callback)).toEqual({
+      created: true, active: true, sameCallback: true, messages: true, comments: true,
+    })
+    const request = fetcher.mock.calls[1][1]
+    expect(request.method).toBe('POST')
+    expect(request.body.get('callback_url')).toBe(callback)
+    expect(request.body.get('fields')).toBe('messages,comments')
+    expect(request.body.get('verify_token')).toBe(config.webhookVerifyToken)
+  })
+
+  it('does not assume a subscription is missing from an incomplete list', async () => {
+    const fetcher = vi.fn().mockResolvedValue(json({ data: [], paging: { next: 'other' } }))
+    await expect(createMetaClient(config, fetcher).ensureInstagramWebhook(callback)).rejects.toBeInstanceOf(MetaProviderError)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports DM rejection subcodes without logging provider text or retrying', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ error: { code: 100, error_subcode: 2018001,
+      message: 'No matching user for private recipient', fbtrace_id: 'trace' } }, { status: 400 }))
+    try {
+      expect(await createMetaClient(config, fetcher).sendSalesMessage({
+        kind: 'DM', account: '123', customer: '456', recipient: '456', text: 'private', token: 'secret',
+      })).toEqual({ status: 'PERMANENT_FAILURE', code: 'META_REJECTED_100' })
+      expect(fetcher).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(warn.mock.calls[0][0])).toEqual({ event: 'instagram_dm_rejected', stage: 'dm_send',
+        metaErrorCode: 100, metaErrorSubcode: 2018001, httpStatus: 400, metaTraceId: 'trace', reason: 'recipient' })
+    } finally { warn.mockRestore() }
+  })
+
   it('reports the highest Graph usage metric and honors recovery retry headers', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ data: [] }, { headers: {
       'X-App-Usage': JSON.stringify({ call_count: 49 }),

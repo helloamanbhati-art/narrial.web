@@ -9,7 +9,7 @@ export type MetaAccount = Readonly<{
   expiresAt: Date | null
 }>
 
-export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture' | 'business_profile' | 'sales_comment' | 'stories' | 'comment_subscription' | 'comment_media' | 'conversations'
+export type MetaAuthorizationStage = 'code_exchange' | 'assigned_instagram_accounts' | 'token_inspection' | 'profile_picture' | 'business_profile' | 'sales_comment' | 'stories' | 'comment_subscription' | 'comment_media' | 'conversations' | 'app_subscription' | 'dm_send'
 
 export type InstagramBusinessProfile = Readonly<{
   username: string
@@ -64,6 +64,39 @@ const advertisingScope = /(?:^|_)ads(?:_|$)/
 
 export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fetch) {
   return {
+    // Opt-in setup for the app-level subscription. Per-account subscriptions
+    // are still handled at publish time. Never replace an existing callback.
+    async ensureInstagramWebhook(callback: string) {
+      const target = new URL(callback)
+      if (target.protocol !== 'https:' || target.pathname !== '/api/webhooks/instagram' ||
+          target.username || target.password || target.search || target.hash) throw new Error('Invalid Instagram callback')
+      const url = new URL(`${config.appId}/subscriptions`, config.graphEndpoint)
+      const headers = { Authorization: `Bearer ${config.appId}|${config.appSecret}` }
+      const check = async () => {
+        const page = await requestJson(fetcher, url, { headers }, 'app_subscription')
+        if (!Array.isArray(page.data) || page.data.some(row => !isRecord(row) || typeof row.object !== 'string')) {
+          throw new MetaProviderError({ stage: 'app_subscription' })
+        }
+        const current = page.data.find(row => row.object === 'instagram')
+        if (!current) {
+          if (isRecord(page.paging) && page.paging.next) throw new MetaProviderError({ stage: 'app_subscription' })
+          return null
+        }
+        const fields = Array.isArray(current.fields)
+          ? current.fields.map((item: unknown) => isRecord(item) ? item.name : item) : []
+        return { sameCallback: current.callback_url === target.href, active: current.active === true,
+          messages: fields.includes('messages'), comments: fields.includes('comments') }
+      }
+      const existing = await check()
+      if (existing) return { created: false, ...existing }
+      await requestJson(fetcher, url, { method: 'POST', headers, body: new URLSearchParams({
+        object: 'instagram', callback_url: target.href, fields: 'messages,comments',
+        include_values: 'true', verify_token: config.webhookVerifyToken,
+      }) }, 'app_subscription')
+      const verified = await check()
+      if (!verified) throw new MetaProviderError({ stage: 'app_subscription' })
+      return { created: true, ...verified }
+    },
     async completeAuthorization(code: string): Promise<MetaAccount> {
       if (code.length < 1 || code.length > 4096 || /[\u0000-\u001F\u007F]/.test(code)) {
         throw new MetaProviderError({ stage: 'code_exchange' })
@@ -266,6 +299,17 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
             row.recipient_id === input.customer) return { status: 'SENT', messageId: row.message_id }
         if (response.ok || response.status >= 500 || response.status === 408) return { status: 'UNKNOWN', code: 'META_OUTCOME_UNKNOWN' }
         const error = isRecord(row) && isRecord(row.error) ? row.error : {}
+        if (input.kind === 'DM') {
+          // Never log raw provider messages. They may contain recipient IDs or tokens.
+          const detail = typeof error.message === 'string' ? error.message : ''
+          const reason = /outside.*window|24.hour/i.test(detail) ? 'window'
+            : /permission|access level|advanced access/i.test(detail) ? 'permission'
+            : /recipient|matching user|user.*not found/i.test(detail) ? 'recipient'
+            : /unsupported post|unsupported request/i.test(detail) ? 'endpoint'
+            : /parameter|param /i.test(detail) ? 'parameter' : 'other'
+          console.warn(JSON.stringify({ event: 'instagram_dm_rejected', reason,
+            ...providerDiagnostics('dm_send', response.status, row) }))
+        }
         if (response.status === 429 || [4, 17, 32, 613, 80006].includes(Number(error.code))) return { status: 'RETRYABLE_FAILURE', code: 'META_RATE_LIMIT' }
         return { status: 'PERMANENT_FAILURE', code: error.code === 190 ? 'META_REAUTH_REQUIRED' : `META_REJECTED_${safeInteger(error.code) ?? response.status}` }
       } catch {

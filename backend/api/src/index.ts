@@ -1,4 +1,5 @@
 import { createApiRuntime } from './runtime.js'
+import { MetaProviderError } from './meta/meta-client.js'
 import { startCommentRunner } from './sales/comment-runner.js'
 import { startDmRunner } from './sales/dm-runner.js'
 import { openAiSalesModel } from './sales/model.js'
@@ -12,6 +13,13 @@ const stopDms = (process.env.NARRIAL_DM_RUNNER ?? process.env.NARRIAL_COMMENT_RU
 const host = process.env.HOST ?? '0.0.0.0'
 server.listen(port, host, () => {
   console.info(`Narrial API listening on ${host}:${port}`)
+  const callback = process.env.NARRIAL_REGISTER_INSTAGRAM_WEBHOOK
+  if (callback) {
+    void commentDelivery.meta.ensureInstagramWebhook(callback)
+      .then(result => console.info(JSON.stringify({ event: 'instagram_subscription_checked', ...result })))
+      .catch(error => console.error(JSON.stringify({ event: 'instagram_subscription_failed',
+        ...(error instanceof MetaProviderError ? error.diagnostics : {}) })))
+  }
 })
 
 async function shutdown() {
