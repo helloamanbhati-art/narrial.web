@@ -1,4 +1,5 @@
 import { QueueWake } from './queue-wake.js'
+import { commentIntervalMs, pollRecovery, Recovery } from './recovery.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { matchesComment, type CommentAutomation } from '@narrial/contracts'
 import { canSend, type SendingAccount } from '../automations/chat-automations.js'
@@ -22,7 +23,7 @@ function report(stage: string, error: unknown) {
 
 // Recover missed notifications from Meta, without turning historical comments
 // into inbox leads or invoking the independent catalog assistant.
-export async function recoverRecentComments({ db, meta, accounts, encryptionKey }: Options, cycle = 0, signal?: AbortSignal) {
+export async function recoverRecentComments({ db, meta, accounts, encryptionKey }: Options, cycle = 0, signal?: AbortSignal, recovery = new Recovery()) {
   if (!accounts.size) return 0
   const { rows } = await db.query<ActiveAccount>(`select c.id,c.state,c.external_account_id,c.expires_at,c.granted_scopes,
       true as credentials,k.encrypted_access_token,k.initialization_vector,k.authentication_tag,k.encryption_key_version,
@@ -36,7 +37,7 @@ export async function recoverRecentComments({ db, meta, accounts, encryptionKey 
   for (const row of rows) {
     const account = row.external_account_id
     if (signal?.aborted) break
-    if (!canSend(row, account, accounts) || row.encryption_key_version !== 1) continue
+    if (!recovery.ready(account) || !canSend(row, account, accounts) || row.encryption_key_version !== 1) continue
     try {
       const token = decryptAccessToken({ ciphertext: row.encrypted_access_token, initializationVector: row.initialization_vector,
         authenticationTag: row.authentication_tag, keyVersion: 1 }, encryptionKey)
@@ -47,8 +48,8 @@ export async function recoverRecentComments({ db, meta, accounts, encryptionKey 
       if (specific.length) pages.push(specific[cycle % specific.length])
       const seen = new Set<unknown>()
       for (const mediaId of pages) {
-        if (signal?.aborted) break
-        const comments = await meta.recentComments(account, mediaId, token)
+        if (signal?.aborted || !recovery.ready(account)) break
+        const comments = await meta.recentComments(account, mediaId, token, usage => recovery.received(account, usage))
         const eligible = comments.filter(comment => {
           if (seen.has(comment.id) || typeof comment.text !== 'string') return false
           seen.add(comment.id)
@@ -56,9 +57,13 @@ export async function recoverRecentComments({ db, meta, accounts, encryptionKey 
           return row.rules.some(rule => (rule.mediaSelectionMode === 'any' || rule.selectedMediaId === comment.media.id) &&
             matchesComment(text, rule))
         })
-        matches += await storeGraphComments(db, encryptionKey, account, row.id, eligible)
+        if (!signal?.aborted) matches += await recovery.store(row.id, eligible, item => item.id,
+          fresh => storeGraphComments(db, encryptionKey, account, row.id, fresh, recovery.wake))
       }
-    } catch (error) { report('recent_comments', error) }
+    } catch (error) {
+      recovery.failed(account, error)
+      report('recent_comments', error)
+    }
   }
   if (matches) console.info(JSON.stringify({ event: 'instagram_comments_recovered', matches }))
   return matches
@@ -80,7 +85,9 @@ export function startCommentRunner(options: Options, embedded = true, wake = new
     }
   }
   let cycle = 0
-  const jobs = [loop('sync', 90_000, () => recoverRecentComments(options, cycle++, signal))]
+  const recovery = new Recovery(wake)
+  const jobs = [pollRecovery(signal, commentIntervalMs, () => recoverRecentComments(options, cycle++, signal, recovery),
+    error => report('sync', error))]
   if (embedded) {
     jobs.push(loop('delivery', wake, () => deliverSalesReply(options, 'comment')))
     jobs.push(loop('recovery', 60_000, () => recoverSalesClaims(options.db, options.accounts)))

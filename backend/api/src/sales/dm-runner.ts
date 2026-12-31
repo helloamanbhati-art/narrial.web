@@ -1,5 +1,5 @@
 import { QueueWake } from './queue-wake.js'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { dmIntervalMs, pollRecovery, Recovery } from './recovery.js'
 import { canSend, type SendingAccount } from '../automations/chat-automations.js'
 import { MetaProviderError, type createMetaClient } from '../meta/meta-client.js'
 import { decryptAccessToken } from '../meta/token-encryption.js'
@@ -15,7 +15,7 @@ type ChatAccount = SendingAccount & {
   encryption_key_version: number
 }
 
-export async function recoverRecentDms({ db, meta, accounts, encryptionKey }: Options, signal?: AbortSignal) {
+export async function recoverRecentDms({ db, meta, accounts, encryptionKey }: Options, signal?: AbortSignal, recovery = new Recovery()) {
   if (!accounts.size) return 0
   const { rows } = await db.query<ChatAccount>(`select c.id,c.state,c.external_account_id,c.expires_at,c.granted_scopes,
       true as credentials,k.encrypted_access_token,k.initialization_vector,k.authentication_tag,k.encryption_key_version
@@ -28,13 +28,15 @@ export async function recoverRecentDms({ db, meta, accounts, encryptionKey }: Op
   for (const row of rows) {
     if (signal?.aborted) break
     const account = row.external_account_id
-    if (!canSend(row, account, accounts) || row.encryption_key_version !== 1) continue
+    if (!recovery.ready(account) || !canSend(row, account, accounts) || row.encryption_key_version !== 1) continue
     try {
       const token = decryptAccessToken({ ciphertext: row.encrypted_access_token, initializationVector: row.initialization_vector,
         authenticationTag: row.authentication_tag, keyVersion: 1 }, encryptionKey)
-      const messages = await meta.recentDirectMessages(account, token)
-      if (!signal?.aborted) matches += await storeGraphMessages(db, encryptionKey, account, row.id, messages)
+      const messages = await meta.recentDirectMessages(account, token, usage => recovery.received(account, usage))
+      if (!signal?.aborted) matches += await recovery.store(row.id, messages, item => item.message.mid,
+        fresh => storeGraphMessages(db, encryptionKey, account, row.id, fresh, recovery.wake))
     } catch (error) {
+      recovery.failed(account, error)
       const code = error instanceof MetaProviderError ? error.diagnostics.metaErrorCode ?? error.diagnostics.httpStatus : undefined
       console.error(JSON.stringify({ event: 'instagram_dm_runner_error', stage: 'conversations', code }))
     }
@@ -48,17 +50,9 @@ export function startDmRecovery(options: Options, wake?: QueueWake) {
   if (!options.accounts.size) return
   const controller = new AbortController()
   const { signal } = controller
-  const run = async () => {
-    while (!signal.aborted) {
-      try {
-        if (await recoverRecentDms(options, signal)) wake?.notify()
-      } catch {
-        console.error(JSON.stringify({ event: 'instagram_dm_runner_error', stage: 'sync' }))
-      }
-      await sleep(90_000, undefined, { signal }).catch(() => undefined)
-    }
-  }
-  const done = run()
+  const recovery = new Recovery(wake)
+  const done = pollRecovery(signal, dmIntervalMs, () => recoverRecentDms(options, signal, recovery),
+    () => console.error(JSON.stringify({ event: 'instagram_dm_runner_error', stage: 'sync' })))
   return async () => {
     controller.abort()
     await done
@@ -79,9 +73,8 @@ export function startDmRunner(options: Options, model?: SalesModel, wake = new Q
           await recoverSalesClaims(options.db, options.accounts, 'dm')
           recovery = Date.now() + 60_000
         }
-        const sent = await deliverSalesReply(options, 'dm')
-        const processed = await processSalesInquiry(options.db, model, options.accounts)
-        if (sent || processed) continue
+        if (await deliverSalesReply(options, 'dm')) continue
+        if (await processSalesInquiry(options.db, model, options.accounts)) continue
       } catch {
         console.error(JSON.stringify({ event: 'instagram_dm_runner_error' }))
       }

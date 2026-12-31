@@ -16,6 +16,8 @@ import { generateDecision, openAiSalesModel } from './model.js'
 import { deliverSalesReply, processSalesInquiry } from './pipeline.js'
 import { recoverRecentComments, startCommentRunner } from './comment-runner.js'
 import { recoverRecentDms, startDmRunner } from './dm-runner.js'
+import { QueueWake } from './queue-wake.js'
+import { Recovery } from './recovery.js'
 import { purgeSalesData } from './retention.js'
 import { createSalesRoutes } from './routes.js'
 
@@ -574,8 +576,11 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
       { ...recovered, id: '113', timestamp: new Date(start).toISOString() },
       { ...recovered, id: '114', timestamp: new Date(start - 600_000).toISOString() }]
     expect(await recoverRecentComments({ ...delivery, accounts: new Set() })).toBe(0)
-    expect(await recoverRecentComments(delivery)).toBe(1)
-    expect(await recoverRecentComments(delivery)).toBe(0)
+    const signal = new QueueWake()
+    const notified = vi.spyOn(signal, 'notify')
+    expect(await recoverRecentComments(delivery, 0, undefined, new Recovery(signal))).toBe(1)
+    expect(await recoverRecentComments(delivery, 0, undefined, new Recovery(signal))).toBe(0)
+    expect(notified).toHaveBeenCalledTimes(1)
     expect(await list()).toContainEqual(expect.objectContaining({ id: specific.id, commentDelivery: 'queued' }))
     await notify('108')
     expect(await deliverSalesReply(delivery, 'comment')).toBe(true)
@@ -612,8 +617,10 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
       inbound,
     ].map(message => ({ messages: { data: [message] } }))
     const beforeRecovery = posts.length
-    expect(await recoverRecentDms(delivery)).toBe(1)
-    expect(await recoverRecentDms(delivery)).toBe(0)
+    notified.mockClear()
+    expect(await recoverRecentDms(delivery, undefined, new Recovery(signal))).toBe(1)
+    expect(await recoverRecentDms(delivery, undefined, new Recovery(signal))).toBe(0)
+    expect(notified).toHaveBeenCalledTimes(1)
     await json(await webhook(dm(inbound.id, inbound.message, graphTime)))
     expect(await list()).toContainEqual(expect.objectContaining({ id: chat.id, chatDelivery: 'queued' }))
     expect(await deliverSalesReply(delivery, 'dm')).toBe(true)

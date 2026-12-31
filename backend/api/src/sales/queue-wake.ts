@@ -9,9 +9,9 @@ export class QueueWake {
     this.next.abort()
   }
 
-  async wait(stop: AbortSignal) {
+  async wait(stop: AbortSignal, timeoutMs = 1500) {
     const signal = AbortSignal.any([stop, this.next.signal])
-    if (!signal.aborted) await sleep(1500, undefined, { signal }).catch(() => undefined)
+    if (!signal.aborted) await sleep(timeoutMs, undefined, { signal }).catch(() => undefined)
     this.next = new AbortController()
   }
 }

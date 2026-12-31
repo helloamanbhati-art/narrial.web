@@ -18,6 +18,20 @@ const allRequiredScopes = [
 ]
 
 describe('Meta OAuth client', () => {
+  it('reports the highest Graph usage metric and honors recovery retry headers', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ data: [] }, { headers: {
+      'X-App-Usage': JSON.stringify({ call_count: 49 }),
+      'X-Business-Use-Case-Usage': JSON.stringify({ account: [{ total_cputime: 81 }] }),
+    } })).mockResolvedValueOnce(new Response('Limit reached', { status: 429, headers: { 'Retry-After': '180' } }))
+    const client = createMetaClient(config, fetcher)
+    const usage = vi.fn()
+    await client.recentDirectMessages('12345', 'token', usage)
+    expect(usage).toHaveBeenCalledWith(81)
+    await expect(client.recentComments('12345', null, 'token', usage)).rejects.toMatchObject({
+      diagnostics: { httpStatus: 429, retryAfterMs: 180_000 },
+    })
+  })
+
   it('loads active stories with an authorized cursor and only returns safe media URLs', async () => {
     const account = '17841400000000000'
     const mediaUrl = 'https://scontent.cdninstagram.com/story.jpg'

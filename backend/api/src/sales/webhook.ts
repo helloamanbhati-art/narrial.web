@@ -121,9 +121,7 @@ export async function acceptWebhook(db: Database, config: MetaConfig, signature:
     problem(403, 'INVALID_WEBHOOK_SIGNATURE', 'Webhook signature did not match.')
   }
   const events = normalizeInstagram(decodeJson(bytes))
-  const { matched, dms } = await storeInstagramEvents(db, config.tokenEncryptionKey, events)
-  if (dms) wake?.DM.notify()
-  if (matched) wake?.COMMENT.notify()
+  const { matched, dms } = await storeInstagramEvents(db, config.tokenEncryptionKey, events, undefined, wake)
   console.info(JSON.stringify({ event: 'instagram_webhook', accepted: events.length, dms,
     comments: events.filter(e => e.kind === 'COMMENT').length, matched }))
 }
@@ -131,26 +129,26 @@ export async function acceptWebhook(db: Database, config: MetaConfig, signature:
 // Only called with authenticated Graph reads. Reuse the receipt key, but
 // record the true source and never pass a fetched comment to catalog automation.
 export async function storeGraphComments(db: Database, key: Uint8Array, account: string, connection: string,
-  comments: { time: number; id: unknown; from: unknown; text: unknown; media: unknown }[]) {
+  comments: { time: number; id: unknown; from: unknown; text: unknown; media: unknown }[], wake?: QueueSignals['COMMENT']) {
   const now = Date.now()
   const entry = comments.filter(row => row.time >= now - 5 * 60_000 && row.time <= now).map(row => ({
     id: account, time: row.time, changes: [{ field: 'comments', value: row }],
   }))
-  return (await storeInstagramEvents(db, key, normalizeInstagram({ object: 'instagram', entry }, now), connection)).matched
+  return (await storeInstagramEvents(db, key, normalizeInstagram({ object: 'instagram', entry }, now), connection, { COMMENT: wake })).matched
 }
 
 // Graph reads and signed notifications share a receipt key. Never import older
 // conversation history or leave unmatched Graph messages for the catalog worker.
-export async function storeGraphMessages(db: Database, key: Uint8Array, account: string, connection: string, messaging: unknown[]) {
+export async function storeGraphMessages(db: Database, key: Uint8Array, account: string, connection: string, messaging: unknown[], wake?: QueueSignals['DM']) {
   const now = Date.now()
   const events = normalizeInstagram({ object: 'instagram', entry: [{ id: account, messaging }] }, now)
     .filter(event => event.kind === 'DM' && +event.time >= now - 5 * 60_000 && +event.time <= now)
-  return (await storeInstagramEvents(db, key, events, connection)).dms
+  return (await storeInstagramEvents(db, key, events, connection, { DM: wake })).dms
 }
 
 const skipRecovery = Symbol('event no longer eligible')
 
-async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, events: InstagramEvent[], graphConnection?: string) {
+async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, events: InstagramEvent[], graphConnection?: string, wake?: Partial<QueueSignals>) {
   let matched = 0
   let dms = 0
   for (const event of events) {
@@ -228,8 +226,14 @@ async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, eve
     }).catch(error => {
       if (error !== skipRecovery) throw error
     })
-    if (queued && event.kind === 'DM') dms++
-    else if (queued) matched++
+    // Wake after each commit, even if later events in the batch stall or fail.
+    if (queued && event.kind === 'DM') {
+      dms++
+      wake?.DM?.notify()
+    } else if (queued) {
+      matched++
+      wake?.COMMENT?.notify()
+    }
   }
   return { matched, dms }
 }

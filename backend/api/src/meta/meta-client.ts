@@ -34,6 +34,7 @@ export type InstagramBusinessProfile = Readonly<{
 export type MetaProviderDiagnostics = Readonly<{
   stage: MetaAuthorizationStage
   httpStatus?: number
+  retryAfterMs?: number
   metaErrorCode?: number
   metaErrorSubcode?: number
   metaTraceId?: string
@@ -193,14 +194,14 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
     },
     // Fetch the first page only. Webhooks remain the primary source for older
     // posts and high-volume threads. Never follow a response-supplied URL.
-    async recentComments(account: string, mediaId: string | null, token: string) {
+    async recentComments(account: string, mediaId: string | null, token: string, onUsage?: (percent: number) => void) {
       if (!/^\d{1,30}$/.test(account) || (mediaId !== null && !/^\d{1,30}$/.test(mediaId))) {
         throw new MetaProviderError({ stage: 'comment_media' })
       }
       const url = new URL(mediaId ?? `${account}/media`, config.graphEndpoint)
       url.searchParams.set('fields', 'id,owner,media_product_type,comments.limit(20){id,from,text,timestamp,parent_id,hidden}')
       if (!mediaId) url.searchParams.set('limit', '25')
-      const result = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${token}` } }, 'comment_media', 8000)
+      const result = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${token}` } }, 'comment_media', 8000, onUsage)
       const posts = mediaId ? [result] : result.data
       if (!Array.isArray(posts)) throw new MetaProviderError({ stage: 'comment_media' })
       return posts.flatMap((post: unknown) => {
@@ -215,7 +216,7 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
         })
       })
     },
-    async recentDirectMessages(account: string, token: string) {
+    async recentDirectMessages(account: string, token: string, onUsage?: (percent: number) => void) {
       if (!/^\d{1,30}$/.test(account)) throw new MetaProviderError({ stage: 'conversations' })
       // Only the latest message per thread. A more recent outbound message
       // means the business may already have replied, including from Instagram.
@@ -223,7 +224,7 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
       url.searchParams.set('platform', 'instagram')
       url.searchParams.set('limit', '25')
       url.searchParams.set('fields', 'messages.limit(1){id,created_time,from,to,message}')
-      const result = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${token}` } }, 'conversations', 8000)
+      const result = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${token}` } }, 'conversations', 8000, onUsage)
       if (!Array.isArray(result.data)) throw new MetaProviderError({ stage: 'conversations' })
       return result.data.slice(0, 25).flatMap((thread: unknown) => {
         if (!isRecord(thread) || !isRecord(thread.messages) || !Array.isArray(thread.messages.data)) return []
@@ -340,12 +341,32 @@ function parseAssignedAccounts(value: Record<string, unknown>): Array<{ id: stri
   })
 }
 
+function graphUsage(headers: Headers) {
+  let peak = 0
+  for (const name of ['x-app-usage', 'x-business-use-case-usage']) {
+    const header = headers.get(name)
+    if (!header) continue
+    try {
+      const value: unknown = JSON.parse(header)
+      if (!isRecord(value)) continue
+      for (const row of name === 'x-app-usage' ? [value] : Object.values(value).flat()) {
+        if (!isRecord(row)) continue
+        for (const metric of [row.call_count, row.total_cputime, row.total_time]) {
+          if (typeof metric === 'number') peak = Math.max(peak, metric)
+        }
+      }
+    } catch { /* Optional usage headers must not discard a valid message. */ }
+  }
+  return peak
+}
+
 async function requestJson(
   fetcher: typeof fetch,
   url: string | URL,
   init: RequestInit,
   stage: MetaAuthorizationStage,
   timeoutMs = 10_000,
+  onUsage?: (percent: number) => void,
 ): Promise<Record<string, unknown>> {
   let response: Response
   try {
@@ -354,12 +375,18 @@ async function requestJson(
     throw new MetaProviderError({ stage })
   }
   const text = await response.text()
+  if (onUsage && response.status === 429) {
+    const seconds = Number(response.headers.get('retry-after'))
+    throw new MetaProviderError({ stage, httpStatus: 429,
+      ...(Number.isFinite(seconds) && seconds > 0 ? { retryAfterMs: seconds * 1000 } : {}) })
+  }
   if (text.length > 1_000_000) throw new MetaProviderError({ stage, httpStatus: response.status })
   let value: unknown
   try { value = JSON.parse(text) } catch { throw new MetaProviderError({ stage, httpStatus: response.status }) }
   if (!response.ok || !isRecord(value) || isRecord(value.error)) {
     throw new MetaProviderError(providerDiagnostics(stage, response.status, value))
   }
+  onUsage?.(graphUsage(response.headers))
   return value
 }
 

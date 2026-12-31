@@ -127,7 +127,8 @@ export async function queueSalesReply(db: Db, event: Pick<Inquiry, 'id' | 'works
     on conflict (inquiry_id,type) do nothing`, [event.workspace_id, event.id, event.kind === 'COMMENT' ? 'PRIVATE_REPLY' : 'DM_REPLY', text, actor ?? null])
 }
 
-type Claim = { id: string; workspace_id: string; inquiry_id: string; type: string; final_text: string; attempts: number; actor_clerk_user_id: string | null }
+type Claim = { id: string; workspace_id: string; inquiry_id: string; type: string; final_text: string; attempts: number; actor_clerk_user_id: string | null
+  created_at: Date; claimed_at: Date; next_attempt_at: Date | null }
 type Connection = { external_account_id: string; state: string; granted_scopes: string[]; expires_at: Date | null;
   encrypted_access_token: string; initialization_vector: string; authentication_tag: string; encryption_key_version: number }
 
@@ -205,7 +206,7 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
       and (q.next_attempt_at is null or q.next_attempt_at<=now())
       and ${claimScope}
       order by q.created_at limit 1 for update of q skip locked)
-    returning id,workspace_id,inquiry_id,type,final_text,attempts,actor_clerk_user_id`, [scope === 'all' ? null : [...options.accounts], scope])
+    returning id,workspace_id,inquiry_id,type,final_text,attempts,actor_clerk_user_id,created_at,claimed_at,next_attempt_at`, [scope === 'all' ? null : [...options.accounts], scope])
   if (!claim) return false
 
   await transaction(db, async client => {
@@ -264,6 +265,12 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
         then now()+make_interval(secs=>$6) end,updated_at=now() where workspace_id=$1 and id=$2`,
     [claim.workspace_id, claim.id, status, outcome.status === 'SENT' ? outcome.messageId : null,
       outcome.status === 'SENT' ? null : outcome.code, Math.min(300, 30 * 2 ** (claim.attempts - 1))])
+    if (chatReply || commentReply) {
+      console.info(JSON.stringify({ event: 'instagram_reply_timing', type: claim.type, status,
+        queueMs: Math.max(0, +claim.claimed_at - +(claim.next_attempt_at ?? claim.created_at)),
+        deliveryMs: Math.max(0, Date.now() - +claim.claimed_at),
+        totalMs: Math.max(0, Date.now() - +event.occurred_at) }))
+    }
     if (status === 'SENT' && nextPublicReply) {
       await queueCommentAction(client, event.workspace_id, event.id, 'PUBLIC_REPLY', nextPublicReply)
       return

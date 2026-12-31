@@ -8,20 +8,22 @@ import { allowedAccounts, deliverSalesReply, processSalesInquiry, recoverSalesCl
 import { purgeSalesData } from './retention.js'
 import { startCommentRunner } from './comment-runner.js'
 import { startDmRecovery } from './dm-runner.js'
+import { QueueWake } from './queue-wake.js'
 
 const config = parseMetaConfig(process.env)
 const db = new Pool({ connectionString: parseDatabaseConfig(process.env).url, connectionTimeoutMillis: 5000 })
 const options = { db, meta: createMetaClient(config), encryptionKey: config.tokenEncryptionKey, accounts: allowedAccounts(process.env),
   trackingOrigin: new URL(config.redirectUri).origin }
 const model = openAiSalesModel(process.env)
-const stopComments = process.env.NARRIAL_COMMENT_RUNNER === 'worker' ? startCommentRunner(options, false) : undefined
+const wake = new QueueWake()
+const stopComments = process.env.NARRIAL_COMMENT_RUNNER === 'worker' ? startCommentRunner(options, false, wake) : undefined
 const stopDmRecovery = (process.env.NARRIAL_DM_RUNNER ?? process.env.NARRIAL_COMMENT_RUNNER) === 'worker'
-  ? startDmRecovery(options) : undefined
-let running = true
-for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => { running = false })
+  ? startDmRecovery(options, wake) : undefined
+const controller = new AbortController()
+for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => controller.abort())
 let nextRecovery = 0
 let nextPurge = 0
-while (running) {
+while (!controller.signal.aborted) {
   try {
     const now = Date.now()
     if (nextRecovery < now) {
@@ -32,9 +34,9 @@ while (running) {
       await purgeSalesData(db)
       nextPurge = now + 60 * 60_000
     }
-    const processed = await processSalesInquiry(db, model)
-    const sent = await deliverSalesReply(options)
-    if (!processed && !sent) await setTimeout(1000)
+    // Drain ready replies before starting a potentially slow catalog lookup.
+    if (await deliverSalesReply(options)) continue
+    if (!await processSalesInquiry(db, model)) await wake.wait(controller.signal, 1000)
   } catch {
     console.error(JSON.stringify({ event: 'instagram_sales_worker_error' }))
     await setTimeout(3000)
