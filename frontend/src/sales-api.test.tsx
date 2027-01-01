@@ -1,12 +1,30 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
-import { salesApi } from './sales-api'
+import { getWebsiteStatus, salesApi } from './sales-api'
 import { ProductHome } from './ProductHome'
 import { SalesWorkspace } from './SalesWorkspace'
 
 const workspace = { id: '2a000000-0000-4000-8000-000000000001', name: 'Fixture shop', role: 'OWNER' as const }
 const getToken = async () => 'test-token'
 afterEach(() => vi.unstubAllGlobals())
+
+it('distinguishes an older API without the website route from a workspace with no website', async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ error: { code: 'NOT_FOUND', message: 'Not found.' } }, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ data: null }))
+  vi.stubGlobal('fetch', fetcher)
+  const client = salesApi(workspace, getToken)
+  await expect(getWebsiteStatus(client)).resolves.toBe('unavailable')
+  expect(fetcher.mock.calls[0][0]).toMatch(new RegExp(`/api/workspaces/${workspace.id}/sales/website$`))
+  await expect(getWebsiteStatus(client)).resolves.toBeNull()
+})
+
+it.each([[404, 'WORKSPACE_ACCESS_DENIED'], [500, 'INTERNAL_ERROR']] as const)(
+  'preserves %s %s errors when loading a website', async (status, code) => {
+    vi.stubGlobal('fetch', async () => Response.json({ error: { code, message: 'Request failed' } }, { status }))
+    await expect(getWebsiteStatus(salesApi(workspace, getToken))).rejects.toThrow('Request failed')
+  },
+)
 
 it('shows the contacts workspace while waiting for saved contacts', () => {
   const html = renderToStaticMarkup(<SalesWorkspace page="inbox" workspace={workspace} getToken={getToken} />)

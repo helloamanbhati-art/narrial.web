@@ -95,6 +95,8 @@ it('connects over HTTP, persists a scoped review, approves a Reel, answers from 
       return json.data
     }
     const scan = {url:root,authorized:true}
+    expect(await api('website')).toBeNull()
+    await api('website',undefined,404,workspace.slice(0,-1)+'2')
     await api('website/connect',scan,404,workspace.slice(0,-1)+'2')
     expect(read).not.toHaveBeenCalled()
     const saved = await api<WebsiteConnection>('website/connect',scan)

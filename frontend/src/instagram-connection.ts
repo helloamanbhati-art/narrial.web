@@ -26,6 +26,12 @@ export type InstagramBusinessProfile = {
 
 type TokenProvider = () => Promise<string | null>
 
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message)
+  }
+}
+
 export async function authenticatedRequest<T>(path: string, getToken: TokenProvider, init?: RequestInit): Promise<T> {
   const token = await getToken()
   if (!token) throw new Error('Your session has expired. Please sign in again.')
@@ -33,8 +39,8 @@ export async function authenticatedRequest<T>(path: string, getToken: TokenProvi
     ...init,
     headers: { ...init?.headers, Authorization: `Bearer ${token}` },
   })
-  const body = await response.json() as { data?: T; error?: { message?: string } }
-  if (!response.ok) throw new Error(body.error?.message ?? 'Narrial could not complete this request.')
+  const body = await response.json() as { data?: T; error?: { message?: string; code?: string } }
+  if (!response.ok) throw new ApiRequestError(body.error?.message ?? 'Narrial could not complete this request.', response.status, body.error?.code)
   return body.data as T
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight, Check, CircleCheck, Link, LoaderCircle, RefreshCw } from 'lucide-react'
 import type { WebsiteConnection } from '../../backend/packages/contracts/src/sales'
-import type { SalesApi } from './sales-api'
+import { getWebsiteStatus, type SalesApi } from './sales-api'
 import { countLabel, WebsiteReview } from './WebsiteReview'
 
 export function normalizeWebsite(value: string) {
@@ -40,7 +40,8 @@ type Status = WebsiteConnection | null
 const message = (cause: unknown) => cause instanceof Error ? cause.message : 'Could not load website details.'
 
 export function WebsiteConnectionCard({ api, owner, onCatalog }: { api?: SalesApi | null; owner: boolean; onCatalog: () => void }) {
-  const [site, setSite] = useState<Status>()
+  const [connection, setConnection] = useState<Status | 'unavailable'>()
+  const site = connection === 'unavailable' ? undefined : connection
   const [address, setAddress] = useState('')
   const [action, setAction] = useState<Action>()
   const [error, setError] = useState('')
@@ -50,7 +51,7 @@ export function WebsiteConnectionCard({ api, owner, onCatalog }: { api?: SalesAp
   const scanning = steps.some(([id]) => id === site?.stage)
   const polling = scanning || action === 'connect'
   const busy = !!action || scanning
-  const loaded = site !== undefined
+  const loaded = connection !== undefined
   const previousScan = useRef<string | undefined>(undefined)
 
   useEffect(() => {
@@ -59,10 +60,13 @@ export function WebsiteConnectionCard({ api, owner, onCatalog }: { api?: SalesAp
     let timer: number | undefined
     const load = async () => {
       try {
-        const status = await api.get<Status>('website',controller.signal)
+        const status = await getWebsiteStatus(api, controller.signal)
         if (controller.signal.aborted) return
-        if (!action || (status && previousScan.current !== status.scanId && steps.some(([id]) => id === status.stage))) {
-          setSite(status)
+        if (status === 'unavailable') {
+          if (polling) throw new Error('Could not check the scan. Please retry.')
+          setConnection(status)
+        } else if (!action || (status && previousScan.current !== status.scanId && steps.some(([id]) => id === status.stage))) {
+          setConnection(status)
           if (!loaded) setAddress(status?.url ?? '')
         }
         setError('')
@@ -83,7 +87,7 @@ export function WebsiteConnectionCard({ api, owner, onCatalog }: { api?: SalesAp
     setError('')
     try {
       const status = await api.post<Status>('website/' + name, { scanId: site?.scanId, ...payload })
-      setSite(status)
+      setConnection(status)
       setAddress(status?.url ?? '')
     } catch (cause) {
       setError(message(cause))
@@ -105,6 +109,13 @@ export function WebsiteConnectionCard({ api, owner, onCatalog }: { api?: SalesAp
   const stale = approved && Date.now() - Date.parse(approved.observedAt) >= 86400000
   const reviewing = site?.stage === 'review'
   if (!owner && !site) return null
+  if (connection === 'unavailable') return <section className="dash-website" aria-label="Website knowledge">
+    <div className="site-panel site-summary">
+      <div><p>Website connections are temporarily unavailable. You can still import products from your store.</p></div>
+      <button type="button" onClick={onCatalog}>Open catalog</button>
+      <button type="button" onClick={() => setConnection(undefined)}>Retry</button>
+    </div>
+  </section>
   return <section className="dash-website" aria-label="Website knowledge">
     {owner && <form aria-label="Connect your website" onSubmit={submit} noValidate>
       <div className="dash-website-controls">
@@ -120,7 +131,7 @@ export function WebsiteConnectionCard({ api, owner, onCatalog }: { api?: SalesAp
       </div>
       {!approved && !polling && !reviewing && <p>By connecting, you confirm permission to read these public pages and analyze them with your configured AI provider.</p>}
     </form>}
-    {error && <p id={errorId} role="alert">{error} <button type="button" onClick={() => { setSite(undefined); setRevision(n => n+1) }}>Reload</button></p>}
+    {error && <p id={errorId} role="alert">{error} <button type="button" onClick={() => { setConnection(undefined); setRevision(n => n+1) }}>Reload</button></p>}
     {polling && <div role="status"><Progress stage={scanning && site ? site.stage : 'checking'} pages={scanning ? site?.pages ?? 0 : 0} /></div>}
     {!polling && site && <div className="site-panel">
       {site.error && <p role="alert">{site.error}</p>}
