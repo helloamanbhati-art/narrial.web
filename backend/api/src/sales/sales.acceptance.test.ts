@@ -325,11 +325,13 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     expect(getContactPicture).toHaveBeenCalledTimes(1)
     expect(await json(await api('contacts', undefined, other, 'other'))).toEqual([])
     expect(await json(await api('contacts'))).toMatchObject([{
-      instagramId: customer, username: 'test.customer', sourceKind: 'COMMENT', mediaId: media,
+      conversationId: thread.id, instagramId: customer, username: 'test.customer', sourceKind: 'COMMENT', mediaId: media,
       permalink: 'https://www.instagram.com/reel/example/', automationName: null,
       comments: 1, directMessages: 1, linkOpens: 2, lastSeenAt: new Date(start + 1000).toISOString(),
     }])
-    const detail = await json<{ messages: {state:string;delivery:string}[]; evidence: {name:string}[] }>(await api(`conversations/${thread.id}`))
+    expect((await api(`conversations/${thread.id}`, undefined, other, 'other')).status).toBe(404)
+    const detail = await json<{ olderOffset: number | null; messages: {state:string;delivery:string}[]; evidence: {name:string}[] }>(await api(`conversations/${thread.id}`))
+    expect(detail.olderOffset).toBeNull()
     expect(detail.messages.map(message => message.delivery)).toEqual(['SENT','SENT'])
     expect(detail.evidence[0].name).toBe('Reef sandal')
     expect((await api('queue', undefined, other)).status).toBe(404)

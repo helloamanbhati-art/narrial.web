@@ -314,17 +314,19 @@ export function createSalesRoutes(options: {
           left join catalog_products p on (p.workspace_id,p.id)=(s.workspace_id,s.product_id)
           where s.workspace_id=$1 and s.id=$2`, [workspace, thread[1]])
         if (!conversation) problem(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found.')
-        const { rows: messages } = await db.query(`select i.id,i.kind,i.body,i.occurred_at,i.state,i.decision,
+        const { rows } = await db.query(`select i.id,i.kind,i.body,i.occurred_at,i.state,i.decision,
           array(select json_build_object('delivery_type',a.type,'delivery',a.state,'error',a.last_error_code,
             'outbound',a.final_text,'attempts',a.attempts,'sent_at',a.sent_at,'provider_reply_id',a.provider_reply_id)
             from reply_actions a where (a.workspace_id,a.inquiry_id)=(i.workspace_id,i.id)
             order by a.type='PUBLIC_REPLY',a.created_at) as deliveries
           from sales_inquiries i
-          where i.workspace_id=$1 and i.conversation_id=$2 order by i.occurred_at desc,i.id desc limit 50 offset $3`, [workspace, thread[1], page])
+          where i.workspace_id=$1 and i.conversation_id=$2 order by i.occurred_at desc,i.id desc limit 51 offset $3`, [workspace, thread[1], page])
+        const messages = rows.slice(0, 50)
+        const olderOffset = rows.length > 50 && page < 1000 ? page + 50 : null
         const evidence = await db.query(`select id,name,sku,version,verified_at,facts from catalog_products
           where workspace_id=$1 and id=any($2::uuid[])`, [workspace, [...new Set(messages.flatMap(message => message.decision?.product_ids ?? []))]])
         // Keep the original single-delivery fields for older inbox clients.
-        return { ...conversation, messages: messages.reverse().map(message => ({ ...message, ...message.deliveries[0] })), evidence: evidence.rows }
+        return { ...conversation, olderOffset, messages: messages.reverse().map(message => ({ ...message, ...message.deliveries[0] })), evidence: evidence.rows }
       }
     }
     if (request.method === 'POST') {

@@ -1,5 +1,6 @@
 export type InstagramContact = {
   id: string
+  conversationId: string | null
   instagramId: string
   username: string | null
   firstSeenAt: string
@@ -13,6 +14,24 @@ export type InstagramContact = {
   mediaType: string | null
   caption: string | null
   permalink: string | null
+}
+
+export type InstagramMessage = {
+  id: string
+  kind: 'COMMENT' | 'DM' | 'HUMAN'
+  body: string
+  occurred_at: string
+  state: string
+  decision: SalesDecision | null
+  deliveries: {
+    delivery_type: string
+    delivery: string
+    error: string | null
+    outbound: string
+    sent_at: string | null
+    attempts: number
+    provider_reply_id: string | null
+  }[]
 }
 
 export type PublishedAutomation = {

@@ -25,13 +25,15 @@ export async function instagramContacts(db: Db, workspace: string) {
       join sales_link_opens o on o.link_id=l.id
       group by i.contact_id
     )
-    select c.id,c.external_user_id as "instagramId",c.username_snapshot as username,
+    select c.id,s.id as "conversationId",c.external_user_id as "instagramId",c.username_snapshot as username,
       c.first_seen_at as "firstSeenAt",c.last_seen_at as "lastSeenAt",
       coalesce(src.comments,0) as comments,coalesce(src.dms,0) as "directMessages",
       coalesce(clicks.opens,0) as "linkOpens",src.kind as "sourceKind",
       a.published_config->>'name' as "automationName",src.media_id as "mediaId",
       m.media_type as "mediaType",m.caption_excerpt as caption,m.permalink
     from contacts c join channel_connections ch on (ch.workspace_id,ch.id)=(c.workspace_id,c.connection_id)
+    left join sales_conversations s on (s.workspace_id,s.connection_id,s.account_id,s.contact_id)
+      =(c.workspace_id,c.connection_id,ch.external_account_id,c.id)
     left join origins src on src.contact_id=c.id
     left join clicks on clicks.contact_id=c.id
     left join automations a on (a.workspace_id,a.connection_id,a.id::text)=(c.workspace_id,c.connection_id,src.automation_id)

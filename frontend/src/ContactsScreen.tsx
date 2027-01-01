@@ -8,10 +8,13 @@ import {
   Link2,
   Mail,
   MessageCircle,
+  MessagesSquare,
   Search,
 } from 'lucide-react'
 import type { InstagramContact } from '../../backend/packages/contracts/src/sales'
 import type { InstagramMedia } from './AutomationEditor'
+import { MessageHistory } from './MessageHistory'
+import type { SalesApi } from './sales-api'
 import { contactsCsv, filterContacts, prepareContacts, type Contact, type ContactFilter } from './contacts'
 
 const filterOptions: readonly [ContactFilter, string][] = [
@@ -41,7 +44,9 @@ export function ContactAvatar({ username, picture }: { username: string | null; 
   </span>
 }
 
-function ContactIdentity({ contact, loadPicture }: { contact: Contact; loadPicture?: LoadPicture }) {
+function ContactIdentity({ contact, loadPicture, onHistory }: {
+  contact: Contact; loadPicture?: LoadPicture; onHistory?: () => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const [picture, setPicture] = useState<string | null>(null)
   const eligible = contact.directMessages > 0
@@ -65,7 +70,13 @@ function ContactIdentity({ contact, loadPicture }: { contact: Contact; loadPictu
   }, [contact.id, eligible, loadPicture])
   return <div className="contact-identity" ref={ref}>
     <ContactAvatar username={contact.username} picture={eligible && loadPicture ? picture : null} />
-    <strong title={contact.handle}>{contact.handle}</strong>
+    <div className="contact-name">
+      <strong title={contact.handle}>{contact.handle}</strong>
+      {onHistory && <button type="button" className="contact-history-button" aria-haspopup="dialog"
+        aria-label={`Message history for ${contact.username ? contact.handle : contact.instagramId}`} onClick={onHistory}>
+        <MessagesSquare aria-hidden="true" />Message history
+      </button>}
+    </div>
   </div>
 }
 
@@ -93,8 +104,9 @@ function downloadContacts(contacts: Contact[]) {
   URL.revokeObjectURL(url)
 }
 
-export function ContactsScreen({ items, media, error, canExport, onRetry, loadPicture }: {
+export function ContactsScreen({ items, media, error, canExport, onRetry, loadPicture, historyApi }: {
   loadPicture?: LoadPicture
+  historyApi?: SalesApi
   items?: InstagramContact[]; media?: InstagramMedia[]; error?: string; canExport?: boolean; onRetry?: () => void
 }) {
   const [filter, setFilter] = useState<ContactFilter>('all')
@@ -102,7 +114,9 @@ export function ContactsScreen({ items, media, error, canExport, onRetry, loadPi
   const [showFilters, setShowFilters] = useState(false)
   const [selected, setSelected] = useState(new Set<string>())
   const [oldestFirst, setOldestFirst] = useState(false)
+  const [historyId, setHistoryId] = useState<string>()
   const contacts = useMemo(() => prepareContacts(items ?? [], media), [items, media])
+  const historyContact = historyId && contacts.find(contact => contact.id === historyId)
   const visibleContacts = useMemo(() => {
     const filtered = filterContacts(contacts, filter, query)
     return oldestFirst ? filtered.reverse() : filtered
@@ -173,7 +187,8 @@ export function ContactsScreen({ items, media, error, canExport, onRetry, loadPi
         {visibleContacts.map(contact => <article className="contact-row" key={contact.id}>
           <span className="contact-check"><input type="checkbox" aria-label={`Select ${contact.username ? contact.handle : contact.instagramId}`}
             checked={selected.has(contact.id)} onChange={event => selectContacts([contact], event.target.checked)} /></span>
-          <ContactIdentity contact={contact} loadPicture={loadPicture} />
+          <ContactIdentity contact={contact} loadPicture={loadPicture}
+            onHistory={historyApi ? () => setHistoryId(contact.id) : undefined} />
           <ContactSource contact={contact} />
           <div className="contact-last"><strong title={new Date(contact.lastSeenAt).toLocaleString()}>{lastInteraction(contact.lastSeenAt)}</strong>
             <small>Joined {calendar.format(new Date(contact.firstSeenAt))}</small></div>
@@ -189,5 +204,7 @@ export function ContactsScreen({ items, media, error, canExport, onRetry, loadPi
         {!visibleContacts.length && <div className="contacts-empty" role="status"><ContactRound /><strong>No matching contacts</strong><p>Try another search or contact filter.</p><button type="button" onClick={() => { setFilter('all'); setQuery('') }}>Clear filters</button></div>}
       </section>}
     </div>
+    {historyApi && historyContact && <MessageHistory key={historyContact.id} api={historyApi}
+      contact={historyContact} onClose={() => setHistoryId(undefined)} />}
   </>
 }

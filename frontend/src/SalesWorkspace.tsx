@@ -4,10 +4,12 @@ import type { InstagramConnection, Workspace } from './instagram-connection'
 import { salesApi, type SalesApi } from './sales-api'
 import { useSalesRead } from './use-sales-read'
 import { AutomationsScreen } from './AutomationsScreen'
+import { useAutomationCovers } from './AutomationCover'
+import { StoryDraftRow } from './StoryDraftRow'
 import { ContactsScreen } from './ContactsScreen'
 import { readPublishPopup } from './publish-popup'
 import type { InstagramMedia } from './AutomationEditor'
-import type { SavedCommentAutomation } from '../../backend/packages/contracts/src/sales'
+import type { InstagramMessage as Message, SavedCommentAutomation } from '../../backend/packages/contracts/src/sales'
 import type { AutomationOptionId } from './AutomationSelectionModal'
 import './sales.css'
 
@@ -20,8 +22,6 @@ type SalesPage = 'catalog' | 'inbox' | 'automations' | 'automation-editor' | 'st
 type MerchantKnowledge = { business: BusinessSettings; policies: { kind: PolicyKind; text: string }[] }
 type Media = { id: string; caption: string | null; permalink: string | null; products: string[] }
 type Thread = { id: string; customer: string | null; product: string | null; state: string; paused: boolean }
-type Delivery = { delivery_type: string; delivery: string; error: string | null; outbound: string; sent_at: string | null; attempts: number; provider_reply_id: string | null }
-type Message = { id: string; kind: 'COMMENT' | 'DM' | 'HUMAN'; body: string; occurred_at: string; state: string; decision: SalesDecision | null; deliveries: Delivery[] }
 type Detail = Thread & { messages: Message[]; evidence: { id: string; name: string; sku: string; verified_at: string | null; facts: CatalogInput }[] }
 const policies: PolicyKind[] = ['shipping', 'delivery', 'return', 'exchange', 'payment', 'faq']
 const empty: CatalogInput = { sku: '', name: '', description: '', category: 'footwear', currency: 'INR', price: null,
@@ -90,6 +90,8 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
   }
 
   if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner}
+    storyDraft={owner && connection?.state === 'ACTIVE' && !connection.requiresReauthorization &&
+      <StoryDraftRow workspaceId={workspace.id} api={api} accountId={connection.externalAccountId} onEdit={() => onPageChange('story-editor')} />}
     saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} publishedName={publishedName}
     onDismissPublished={() => setPublishedName(null)} onPublished={showPublished}
     onEdit={item => onPageChange(item.type === 'COMMENT_TO_DM' ? 'automation-editor' : 'chat-editor', item.id)}
@@ -99,7 +101,7 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
       if (type === 'messages') onPageChange('chat-editor')
     })} />
 
-  if (page === 'inbox') return <ContactsDashboard api={api} revision={revision} canExport={owner}
+  if (page === 'inbox') return <ContactsDashboard api={api} revision={revision} owner={owner}
     connected={connection?.state === 'ACTIVE' && !connection.requiresReauthorization}
     onRetry={() => reload(value => value + 1)} />
 
@@ -133,8 +135,8 @@ function contactPictureLoader(api: SalesApi) {
   }
 }
 
-function ContactsDashboard({ api, revision, canExport, connected, onRetry }: {
-  api: SalesApi; revision: number; canExport: boolean; connected: boolean; onRetry: () => void
+function ContactsDashboard({ api, revision, owner, connected, onRetry }: {
+  api: SalesApi; revision: number; owner: boolean; connected: boolean; onRetry: () => void
 }) {
   const loadPicture = useMemo(() => connected ? contactPictureLoader(api) : undefined, [api, connected])
   const contacts = useSalesRead<InstagramContact[]>(api, 'contacts', revision, true)
@@ -142,16 +144,18 @@ function ContactsDashboard({ api, revision, canExport, connected, onRetry }: {
   const needsMedia = connected && contacts.data?.some(contact => contact.mediaId)
   const media = useSalesRead<InstagramMedia[]>(api, needsMedia ? 'media' : null, revision)
   return <ContactsScreen loadPicture={loadPicture} items={contacts.data} error={contacts.error} media={media.data}
-    canExport={canExport} onRetry={onRetry} />
+    canExport={owner} historyApi={owner ? api : undefined} onRetry={onRetry} />
 }
 
-function AutomationDashboard({ api, revision, write, owner, saving, saveError, onRetry, onCreateAutomation, onEdit,
+function AutomationDashboard({ api, revision, write, owner, storyDraft, saving, saveError, onRetry, onCreateAutomation, onEdit,
   publishedName, onPublished, onDismissPublished }: {
   api: SalesApi; revision: number; write: Write; owner: boolean; saving: boolean; saveError: string; onRetry: () => void
+  storyDraft?: ReactNode
   onCreateAutomation: (type: AutomationOptionId) => void; onEdit: (item: PublishedAutomation) => void
   publishedName: string | null; onPublished: (name: string) => void; onDismissPublished: () => void
 }) {
   const { data, error } = useSalesRead<PublishedAutomation[]>(api, 'automations?range=7d', revision, true)
+  const media = useAutomationCovers(api, data)
   function automationPath(item: PublishedAutomation) {
     const resource = item.type === 'COMMENT_TO_DM' ? 'comment-automations' : 'chat-automations'
     return `${resource}/${encodeURIComponent(item.id)}`
@@ -162,7 +166,7 @@ function AutomationDashboard({ api, revision, write, owner, saving, saveError, o
     if (saved && resume) onPublished(item.name)
   }
 
-  return <AutomationsScreen items={data} loading={!data && !error} error={error} onRetry={onRetry}
+  return <AutomationsScreen items={data} media={media} storyDraft={storyDraft} loading={!data && !error} error={error} onRetry={onRetry}
     saving={saving} saveError={saveError} publishedName={publishedName} onDismissPublished={onDismissPublished}
     onEdit={owner ? onEdit : undefined} onToggle={owner ? toggleAutomation : undefined}
     onDelete={owner ? item => write(`${automationPath(item)}/delete`, { confirmed: true }) : undefined}

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { DashboardHome, type DashboardSummary } from './DashboardHome'
+import { normalizeWebsite } from './WebsiteConnectionCard'
 
 const summary: DashboardSummary = {
   automations: [{
@@ -41,6 +42,11 @@ describe('data-backed dashboard home', () => {
     />)
 
     expect(html).toContain('1 automation is')
+    expect(html).toContain('Connect your website')
+    expect(html).toContain('aria-label="Website URL"')
+    expect(html).toContain('placeholder="https://yourstore.com"')
+    expect(html).toContain('Review imported products before AI uses them.')
+    expect(html.indexOf('Connect website')).toBeLessThan(html.indexOf('Dashboard insights'))
     expect(html).toContain('Shop hours')
     expect(html).toContain('10 successful replies')
     expect(html).not.toContain('Instagram sales assistant')
@@ -53,4 +59,17 @@ describe('data-backed dashboard home', () => {
     expect(html).toContain('Not enough data')
     expect(html).not.toContain('2 PM')
   })
+})
+
+describe('website drafts', () => {
+  it('accepts store domains and preserves explicit web addresses', () => {
+    expect(normalizeWebsite(' shop.example.com ')).toBe('https://shop.example.com/')
+    expect(normalizeWebsite('https://example.com/store')).toBe('https://example.com/store')
+  })
+
+  it.each(['', 'invalid', 'a b.com', 'https://shop..com', 'ftp://example.com', 'https://user:secret@example.com'])(
+    'rejects invalid or unsupported addresses (%s)', address => {
+      expect(normalizeWebsite(address)).toBeNull()
+    },
+  )
 })

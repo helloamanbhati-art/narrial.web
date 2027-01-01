@@ -1,11 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ContactAvatar, ContactsScreen } from './ContactsScreen'
+import { HistoryMessages } from './MessageHistory'
+import { salesApi } from './sales-api'
 import { contactsCsv, filterContacts, prepareContacts } from './contacts'
 import { ProductHome } from './ProductHome'
 
 const customer = {
-  id: 'one', instagramId: '17841400000000001', username: 'customer', comments: 2, directMessages: 0, linkOpens: 4,
+  id: 'one', conversationId: 'thread-one', instagramId: '17841400000000001', username: 'customer', comments: 2, directMessages: 0, linkOpens: 4,
   firstSeenAt: '2026-12-29T12:00:00Z', lastSeenAt: '2026-12-30T10:00:00Z', sourceKind: 'COMMENT' as const,
   mediaId: '12345', mediaType: 'REELS', caption: null, permalink: null, automationName: 'Welcome flow',
 }
@@ -15,6 +17,32 @@ const reel = {
 }
 
 describe('contacts screen', () => {
+  it('offers history by contact, even for comment-only contacts and missing handles', () => {
+    const api = salesApi({ id: 'workspace', name: 'Shop', role: 'OWNER' }, async () => null)
+    const items = [customer, { ...customer, id: 'two', username: null, instagramId: '456', conversationId: null }]
+    const markup = renderToStaticMarkup(<ContactsScreen items={items} historyApi={api} />)
+    expect(markup).toContain('Message history for @customer')
+    expect(markup).toContain('Message history for 456')
+    expect(markup.match(/Message history<\/button>/g)).toHaveLength(2)
+    expect(markup).not.toContain('<dialog')
+    expect(renderToStaticMarkup(<ContactsScreen items={items} />)).not.toContain('Message history')
+  })
+
+  it('shows received messages, manual replies and delivery outcomes', () => {
+    const item = { id: 'a', body: 'Price?', occurred_at: customer.firstSeenAt, state: 'DONE', decision: null, deliveries: [] }
+    const delivery = { delivery_type: 'PRIVATE_REPLY', delivery: 'SENT', outbound: 'It costs 200.', sent_at: customer.lastSeenAt,
+      attempts: 1, provider_reply_id: null, error: null }
+    const markup = renderToStaticMarkup(<HistoryMessages messages={[
+      { ...item, kind: 'COMMENT', deliveries: [delivery, { ...delivery, delivery_type: 'PUBLIC_REPLY',
+        outbound: 'Check your DMs', delivery: 'FAILED', sent_at: null }] },
+      { ...item, id: 'b', kind: 'DM', body: 'Thank you!' },
+      { ...item, id: 'c', kind: 'HUMAN', body: 'Any time!' },
+    ]} />)
+    for (const text of ['Comment', 'Price?', 'You · Direct message · sent', 'It costs 200.',
+      'You · Public reply · failed', 'Check your DMs', 'Thank you!', 'Any time!']) expect(markup).toContain(text)
+    expect(renderToStaticMarkup(<HistoryMessages messages={[]} />)).toContain('No messages saved')
+  })
+
   it('renders a contact portrait with a private referrer policy and a fallback when unavailable', () => {
     const url = 'https://scontent.cdninstagram.com/portrait.jpg'
     const avatar = renderToStaticMarkup(<ContactAvatar username="customer" picture={url} />)
