@@ -64,13 +64,14 @@ describe('data-backed dashboard home', () => {
   })
 })
 
-describe('website drafts', () => {
+describe('website connections', () => {
   it('accepts store domains and preserves explicit web addresses', () => {
     expect(normalizeWebsite(' shop.example.com ')).toBe('https://shop.example.com/')
     expect(normalizeWebsite('https://example.com/store')).toBe('https://example.com/store')
   })
 
-  it.each(['', 'invalid', 'a b.com', 'https://shop..com', 'ftp://example.com', 'https://user:secret@example.com'])(
+  it.each(['', 'invalid', 'a b.com', 'https://shop..com', 'ftp://example.com', 'https://user:secret@example.com',
+    'http://shop.example.com', 'shop.example.com:8443', 'shop.example.com/?key=secret', 'shop.example.com/#section'])(
     'rejects invalid or unsupported addresses (%s)', address => {
       expect(normalizeWebsite(address)).toBeNull()
     },

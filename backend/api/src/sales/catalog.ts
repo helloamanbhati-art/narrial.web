@@ -7,8 +7,11 @@ export const defaultBusiness: BusinessSettings = {
 export const freshnessMs = 7 * 86_400_000
 export const feedFreshnessMs = 86_400_000
 export const feedSourcePrefix = 'Merchant JSON feed: '
+export const websiteSourcePrefix = 'Connected website: '
+export const websiteSourceTitle = 'Connected website knowledge'
 export const fresh = (product: CatalogProduct, now = Date.now()) =>
-  !product.archived_at && product.verified_at !== null && now >= +new Date(product.verified_at) && now - +new Date(product.verified_at) < (product.source.startsWith(feedSourcePrefix) ? feedFreshnessMs : freshnessMs)
+  !product.archived_at && product.verified_at !== null && now >= +new Date(product.verified_at) &&
+  now - +new Date(product.verified_at) < (product.source.startsWith(feedSourcePrefix) || product.source.startsWith(websiteSourcePrefix) ? feedFreshnessMs : freshnessMs)
 
 export function inputText(value: unknown, field: string, max: number, required = false): string {
   if (typeof value !== 'string' || value.length > max || (required && !value.trim()) || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(value)) {
@@ -96,6 +99,7 @@ export async function catalog(db: Db, workspace: string, options: { search?: str
 
 export async function saveProduct(db: Db, workspace: string, value: unknown, id?: string) {
   const parsed = parseProduct(value)
+  if (parsed.source.startsWith(websiteSourcePrefix) || parsed.sku.startsWith('SITE-')) problem(422, 'WEBSITE_MANAGED_PRODUCT', 'Refresh website products from Home.')
   if (parsed.source.startsWith(feedSourcePrefix) || parsed.sku.startsWith('FEED-')) problem(422, 'FEED_MANAGED_PRODUCT', 'Refresh feed-managed products through their original feed.')
   const args = [workspace, parsed.sku, parsed.name, parsed.category, JSON.stringify(parsed), object(value).verified === true]
   if (!id) {
@@ -108,18 +112,19 @@ export async function saveProduct(db: Db, workspace: string, value: unknown, id?
   if (typeof version !== 'number' || !Number.isSafeInteger(version)) problem(422, 'INVALID_INPUT', 'Product version is required.')
   const { rows } = await db.query<ProductRow>(`update catalog_products set sku=$2,name=$3,category=$4,facts=$5,
     verified_at=case when $6 then now() end,version=version+1,updated_at=now()
-    where workspace_id=$1 and id=$7 and version=$8 and archived_at is null and sku not like 'FEED-%' returning *`, [...args, id, version])
+    where workspace_id=$1 and id=$7 and version=$8 and archived_at is null and sku not like 'FEED-%' and sku not like 'SITE-%' returning *`, [...args, id, version])
   if (!rows[0]) problem(409, 'PRODUCT_CHANGED', 'Refresh the catalog before editing this product.')
   return product(rows[0])
 }
 
-export async function knowledge(db: Db, workspace: string) {
+export async function knowledge(db: Db, workspace: string, includeWebsite = false) {
   const business = await db.query<BusinessSettings>(`select language,tone,preferences,handoff,approval_required as "approvalRequired"
     from business_profiles where workspace_id=$1`, [workspace])
-  const policies = await db.query<{ id: string; kind: PolicyKind; text: string; version: number }>(`select f.id,f.predicate as kind,f.value as text,f.version
+  const policies = await db.query<{ id: string; kind: PolicyKind | 'about'; text: string; version: number }>(`select f.id,f.predicate as kind,f.value as text,f.version
     from knowledge_facts f join knowledge_sources s on (s.workspace_id,s.id)=(f.workspace_id,f.source_id)
-    where f.workspace_id=$1 and s.title='Instagram sales policies' and s.status='APPROVED' and f.status='APPROVED'
-    and (f.valid_from is null or f.valid_from<=now()) and (f.valid_until is null or f.valid_until>now()) order by f.predicate limit 6`, [workspace])
+    where f.workspace_id=$1 and (s.title='Instagram sales policies' or ($2 and s.title=$3)) and s.status='APPROVED' and f.status='APPROVED'
+    and (f.valid_from is null or f.valid_from<=now()) and (f.valid_until is null or f.valid_until>now())
+    order by (s.title=$3),f.predicate limit 13`, [workspace,includeWebsite,websiteSourceTitle])
   return { business: business.rows[0] ?? defaultBusiness, policies: policies.rows }
 }
 

@@ -321,7 +321,7 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
       {page === 'settings' ? <SettingsScreen account={account} workspace={workspace} connection={connection}
         connectionState={connectionState} connectionError={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} />
         : page === 'home' ? <section className="sales-panel sales-panel--home" aria-label="Workspace overview">
-          <DashboardHome {...metrics} workspace={workspace} media={latestMedia} setup={setup} onPageChange={navigate} onNewAutomation={openNewAutomation} />
+          <DashboardHome {...metrics} workspace={workspace} api={api} media={latestMedia} setup={setup} onPageChange={navigate} onNewAutomation={openNewAutomation} />
         </section>
         : page === 'stats' ? <StatsScreen {...metrics} />
         : workspace ? <SalesWorkspace key={workspace.id} page={page}

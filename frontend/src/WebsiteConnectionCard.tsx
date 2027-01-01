@@ -1,12 +1,15 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
-import { ArrowRight, Link, Trash2 } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { ArrowRight, Check, CircleCheck, Link, LoaderCircle, RefreshCw } from 'lucide-react'
+import type { WebsiteConnection } from '../../backend/packages/contracts/src/sales'
+import type { SalesApi } from './sales-api'
+import { countLabel, WebsiteReview } from './WebsiteReview'
 
 export function normalizeWebsite(value: string) {
   const address = value.trim()
   if (!address || /[\s\\]/.test(address)) return null
   try {
     const url = new URL(/^https?:\/\//i.test(address) ? address : `https://${address}`)
-    if (url.username || url.password || !url.hostname.includes('.')) return null
+    if (url.protocol !== 'https:' || url.port || url.search || url.hash || url.username || url.password || !url.hostname.includes('.')) return null
     if (url.hostname.split('.').some(part => !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(part))) return null
     return url.href
   } catch {
@@ -14,60 +17,128 @@ export function normalizeWebsite(value: string) {
   }
 }
 
-export function WebsiteConnectionCard({ workspaceId }: { workspaceId: string }) {
-  const storageKey = `narrial:website-draft:${workspaceId}`
-  const [address, setAddress] = useState(() => {
-    if (typeof window === 'undefined') return ''
-    try {
-      return window.sessionStorage.getItem(storageKey) ?? ''
-    } catch {
-      return ''
-    }
-  })
-  const [saved, setSaved] = useState(!!address)
+
+const steps = [
+  ['checking','Check access','Verify the address and crawling rules'],
+  ['reading','Read the store','Find product pages, images and policies'],
+  ['analyzing','Check details','Compare offers and look for Instagram matches'],
+  ['saving','Save for review','Store evidence in your workspace'],
+]
+
+function Progress({ stage, pages }: { stage: string; pages: number }) {
+  const active = steps.findIndex(([id]) => id === stage)
+  return <ol className="site-steps" aria-label="Website connection progress">
+    {steps.map(([id,title,detail],index) => <li key={id} aria-current={active === index ? 'step' : undefined} className={active > index ? 'done' : ''}>
+      <span>{active > index ? <Check /> : active === index ? <LoaderCircle /> : index + 1}</span>
+      <div><strong>{title}</strong><small>{id === 'reading' && pages ? pages + (pages === 1 ? ' page read' : ' pages read') : detail}</small></div>
+    </li>)}
+  </ol>
+}
+
+type Action = 'connect' | 'approve' | 'disconnect'
+type Status = WebsiteConnection | null
+const message = (cause: unknown) => cause instanceof Error ? cause.message : 'Could not load website details.'
+
+export function WebsiteConnectionCard({ api, owner, onCatalog }: { api?: SalesApi | null; owner: boolean; onCatalog: () => void }) {
+  const [site, setSite] = useState<Status>()
+  const [address, setAddress] = useState('')
+  const [action, setAction] = useState<Action>()
   const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const errorId = useId()
+  const scanning = steps.some(([id]) => id === site?.stage)
+  const polling = scanning || action === 'connect'
+  const busy = !!action || scanning
+  const loaded = site !== undefined
+  const previousScan = useRef<string | undefined>(undefined)
+
+  useEffect(() => {
+    if (!api || (loaded && !polling)) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    const load = async () => {
+      try {
+        const status = await api.get<Status>('website',controller.signal)
+        if (controller.signal.aborted) return
+        if (!action || (status && previousScan.current !== status.scanId && steps.some(([id]) => id === status.stage))) {
+          setSite(status)
+          if (!loaded) setAddress(status?.url ?? '')
+        }
+        setError('')
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(message(cause))
+      }
+      if (polling && !controller.signal.aborted) timer = window.setTimeout(load, 900)
+    }
+    if (polling) timer = window.setTimeout(load, 700)
+    else void load()
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  },[api,action,loaded,polling,revision])
+
+  async function run(name: Action, payload: object = {}) {
+    if (!api || busy || !loaded) return
+    previousScan.current = site?.scanId
+    setAction(name)
+    setError('')
+    try {
+      const status = await api.post<Status>('website/' + name, { scanId: site?.scanId, ...payload })
+      setSite(status)
+      setAddress(status?.url ?? '')
+    } catch (cause) {
+      setError(message(cause))
+    } finally { setAction(undefined) }
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saved) return
     const url = normalizeWebsite(address)
-    if (url === null) {
-      setError('Enter a valid website address, such as https://yourstore.com.')
+    if (!url) {
+      setError('Enter a public HTTPS address without parameters, such as https://yourstore.com.')
       input.current?.focus()
       return
     }
-    saveDraft(url)
+    void run('connect',{ url, authorized: true })
   }
 
-  function saveDraft(url: string) {
-    try {
-      if (url) window.sessionStorage.setItem(storageKey, url)
-      else window.sessionStorage.removeItem(storageKey)
-    } catch {
-      setError('Allow browser storage to manage website drafts in this tab.')
-      return
-    }
-    setAddress(url)
-    setSaved(!!url)
-    setError('')
-    input.current?.focus()
-  }
-
-  return <form className="dash-website" aria-label="Connect your website" onSubmit={submit} noValidate>
-    <div className="dash-website-controls">
-      <label>
-        <Link aria-hidden="true" />
-        <input ref={input} type="url" aria-label="Website URL" placeholder="https://yourstore.com"
-          value={address} readOnly={saved} required={!saved} autoComplete="url" spellCheck={false}
-          aria-describedby={error ? errorId : undefined} aria-invalid={!!error}
-          onChange={event => { setAddress(event.target.value); setError('') }} />
-      </label>
-      {saved
-        ? <button key="remove" type="button" className="is-draft" onClick={() => saveDraft('')}>Remove draft <Trash2 aria-hidden="true" /></button>
-        : <button key="connect" type="submit" className="dash-primary">Connect website <ArrowRight aria-hidden="true" /></button>}
-    </div>
-    {error && <p id={errorId} role="alert">{error}</p>}
-  </form>
+  const approved = site?.approved
+  const stale = approved && Date.now() - Date.parse(approved.observedAt) >= 86400000
+  const reviewing = site?.stage === 'review'
+  if (!owner && !site) return null
+  return <section className="dash-website" aria-label="Website knowledge">
+    {owner && <form aria-label="Connect your website" onSubmit={submit} noValidate>
+      <div className="dash-website-controls">
+        <label><Link aria-hidden="true" />
+          <input ref={input} type="url" aria-label="Website URL" placeholder="https://yourstore.com" required
+            value={address} readOnly={busy || !!approved || !loaded} autoComplete="url" spellCheck={false}
+            aria-describedby={error ? errorId : undefined} aria-invalid={!!error}
+            onChange={event => { setAddress(event.target.value); setError('') }} /></label>
+        <button type="submit" className="dash-primary" disabled={busy || !loaded}>
+          {polling ? 'Scanning…' : approved || reviewing ? 'Scan again' : 'Connect website'}
+          {approved || reviewing ? <RefreshCw aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+        </button>
+      </div>
+      {!approved && !polling && !reviewing && <p>By connecting, you confirm permission to read these public pages and analyze them with your configured AI provider.</p>}
+    </form>}
+    {error && <p id={errorId} role="alert">{error} <button type="button" onClick={() => { setSite(undefined); setRevision(n => n+1) }}>Reload</button></p>}
+    {polling && <div role="status"><Progress stage={scanning && site ? site.stage : 'checking'} pages={scanning ? site?.pages ?? 0 : 0} /></div>}
+    {!polling && site && <div className="site-panel">
+      {site.error && <p role="alert">{site.error}</p>}
+      {approved && <div className="site-summary">
+        <CircleCheck aria-hidden="true" /><div><strong>{site.url}</strong>
+        <p>{countLabel(approved.products,'product')} · {countLabel(approved.facts,'store detail')} approved · Scanned {new Date(approved.observedAt).toLocaleString()}</p></div>
+        <button type="button" onClick={onCatalog}>Test replies &amp; map posts</button>
+      </div>}
+      {site.snapshot && <>
+        <p role="status">{reviewing ? 'Ready for review' : 'Website connected'} · {countLabel(site.pages,'page')} read</p>
+        <p>{stale && approved.products ? 'Product details expired. Scan again before answering price or stock questions.' : 'Product details expire after 24 hours. Policies expire after 7 days. Scan again when your store changes.'}</p>
+        {reviewing ? <WebsiteReview key={site.scanId} snapshot={site.snapshot} busy={busy}
+          onApprove={owner ? selection => void run('approve',selection) : undefined} />
+          : <details><summary>View approved website details</summary><WebsiteReview snapshot={site.snapshot} busy={busy} /></details>}
+      </>}
+      {owner && <button type="button" className="site-disconnect" disabled={busy} onClick={() => {
+        if (window.confirm('Disconnect this website? Its products, mappings and policies will stop being used for replies.')) void run('disconnect')
+      }}>Disconnect website</button>}
+    </div>}
+  </section>
 }

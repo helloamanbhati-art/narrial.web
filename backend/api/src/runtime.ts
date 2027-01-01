@@ -17,6 +17,7 @@ import { createApiRequestHandler, createApiServer } from './server.js'
 import { createSalesRoutes } from './sales/routes.js'
 import { allowedAccounts } from './sales/pipeline.js'
 import { openAiSalesModel } from './sales/model.js'
+import { websiteModel } from './sales/website-learning.js'
 
 export function createApiRuntime(environment: NodeJS.ProcessEnv = process.env) {
   const databaseConfig = parseDatabaseConfig(environment)
@@ -53,6 +54,7 @@ export function createApiRuntime(environment: NodeJS.ProcessEnv = process.env) {
     COMMENT: new QueueWake(() => redis.publish('COMMENT')),
   }
   const sales = createSalesRoutes({ db: pool, wake, counts: redis.counts, authorizer, identityResolver, connections: connectionStore, meta: metaClient,
+    websiteModel: websiteModel(environment),
     encryptionKey: metaConfig.tokenEncryptionKey, accounts: allowedAccounts(environment), aiConfigured: Boolean(openAiSalesModel(environment)), model: openAiSalesModel(environment) })
   const dependencies = { identityResolver, instagramAuthorization, instagramCallback, instagramStatus, currentWorkspace, corsAllowedOrigins,
     sales, salesLinks: pool, instagramWebhook: { db: pool, config: metaConfig, wake } }

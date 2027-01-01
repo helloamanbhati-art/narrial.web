@@ -410,6 +410,20 @@ export const automations = pgTable('automations', {
   check('automations_version_positive', sql`${table.version} > 0 and ${table.publishedVersion} >= 0`),
 ])
 
+export const websiteConnections = pgTable('website_connections', {
+  workspaceId: uuid('workspace_id').primaryKey().references(() => workspaces.id, { onDelete: 'cascade' }),
+  scanId: uuid('scan_id').notNull().defaultRandom(),
+  url: text('url').notNull(),
+  stage: text('stage').notNull(),
+  pages: integer('pages').notNull().default(0),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  error: text('error'),
+  snapshot: jsonb('snapshot'),
+  approved: jsonb('approved'),
+}, table => [
+  check('website_stage', sql`${table.stage} in ('checking','reading','analyzing','saving','review','connected','failed')`),
+])
+
 export const catalogProducts = pgTable('catalog_products', {
   id: uuid('id').primaryKey().defaultRandom(),
   workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),

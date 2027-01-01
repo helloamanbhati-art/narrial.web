@@ -16,7 +16,7 @@ export type SalesInput = {
   knowledge: SalesKnowledge
 }
 export type Understanding = { intent: SalesIntent; size: string; color: string; shade: string; budget: number | null; policies?: SalesIntent[] }
-export const salesIntents: SalesIntent[] = ['price','availability','variant','product_link','recommendation','delivery','return','payment','objection','buying_interest','complaint','unrelated']
+export const salesIntents: SalesIntent[] = ['price','availability','variant','product_link','product_details','recommendation','delivery','return','payment','objection','buying_interest','complaint','unrelated']
 
 const lower = (text: string) => text.toLocaleLowerCase().trim()
 const eq = (a: string, b: string) => lower(a) === lower(b)
@@ -51,6 +51,7 @@ export function understand(input: SalesInput): Understanding {
   else if (/\b(price|prices|prize|prc|pp|cost|rate|mrp|daam|kitne ka|kitne ki)\b|दाम|कीमत/.test(text) &&
     !/(?:shipping|delivery|courier) (?:price|cost|rate)|(?:price|cost) (?:of|for) (?:shipping|delivery)/.test(text)) intent = 'price'
   else if (/\b(links?|website|url|buy now)\b|लिंक/.test(text)) intent = 'product_link'
+  else if (/\b(material|fabric|made (?:of|from)|product details|brand name|what brand)\b/.test(text)) intent = 'product_details'
   else if (policies.length) intent = policies[0]
   else if (/\bhow much\b|\bkitn[aei]\b|कितने|कितना/.test(text)) intent = 'price'
   else if (/expensive|too much|mehenga|महंगा/.test(text)) intent = 'objection'
@@ -77,6 +78,7 @@ export function productReference(text: string, products: readonly CatalogProduct
   const words = terms(text)
   const normalized = words.join(' ')
   return products.filter(product => text.includes(product.url) || words.includes(lower(product.sku)) ||
+    (product.attributes.supplier_sku && words.includes(lower(product.attributes.supplier_sku))) ||
     product.variants.some(variant => words.includes(lower(variant.sku)) || (variant.url && text.includes(variant.url))) ||
     (` ${normalized} `).includes(` ${terms(product.name).join(' ')} `))
 }
@@ -121,7 +123,9 @@ export function decide(input: SalesInput, understanding = understand(input), now
     [chosen.name, chosen.sku].some(value => eq(value, input.text))))) intent = 'product_link'
   const inherited = (pending || (selection && listed)) && chosen && (!last.product_ids.length || last.product_ids.includes(chosen.id))
     ? last.variant : previous && previous.id === chosen?.id ? input.priorVariant : undefined
-  const query = { ...inherited, ...(size ? { size } : {}), ...(color ? { color } : {}), ...(shade ? { shade } : {}) }
+  // A color in a full product title is not necessarily a variant request.
+  const titleColor = chosen && !chosen.variants.length && exact.includes(chosen) && terms(chosen.name).includes(lower(color))
+  const query = { ...inherited, ...(size ? { size } : {}), ...(color && !titleColor ? { color } : {}), ...(shade ? { shade } : {}) }
   const variantRequested = Boolean(query.size || query.color || query.shade)
   const language = input.knowledge.business.language
   const languageSample = pending && named.length <= 2 ? input.text + ' ' + last.reply_text : input.text
@@ -135,6 +139,10 @@ export function decide(input: SalesInput, understanding = understand(input), now
     ...(variantRequested ? { variant: query } : {}),
   })
   if (intent === 'complaint') return result('handoff', '', 'MERCHANT_ASSISTANCE')
+  if (/\b(what (?:do you|does (?:your|this) (?:shop|store)) (?:sell|offer)|about (?:you|your (?:brand|shop|store|business))|who are you)\b/i.test(input.text)) {
+    const about = input.knowledge.policies.find(policy => policy.kind === 'about')
+    if (about) return result('reply', about.text, 'APPROVED_POLICY', [], [`${about.id}:${about.version}`])
+  }
   const faq = input.knowledge.policies.find(policy => policy.kind === 'faq' && policy.text.includes('\n') &&
     eq(policy.text.split('\n')[0].replace(/\?$/, ''), input.text.replace(/\?$/, '')))
   if (faq) return result('reply', faq.text.split('\n').slice(1).join('\n'), 'APPROVED_POLICY', [], [`${faq.id}:${faq.version}`])
@@ -147,7 +155,7 @@ export function decide(input: SalesInput, understanding = understand(input), now
         category === 'delivery' ? (/shipping/i.test(input.text) ? ['shipping', 'delivery'] : ['delivery', 'shipping']) : ['payment']
       const fact = kinds.map(kind => input.knowledge.policies.find(p => p.kind === kind)).find(Boolean)
       if (!fact) return result('handoff', '', 'MISSING_POLICY')
-      answers.push(fact.text)
+      if (!answers.includes(fact.text)) answers.push(fact.text)
       refs.push(`${fact.id}:${fact.version}`)
     }
     if (policyIntent) return result('reply', answers.join('\n'), 'APPROVED_POLICY', [], refs)
@@ -196,6 +204,13 @@ export function decide(input: SalesInput, understanding = understand(input), now
       'PRODUCT_CLARIFICATION', matches) : result('clarify', say('Which product are you asking about?', 'Aap kis product ke baare mein pooch rahe hain?', 'आप किस प्रोडक्ट के बारे में पूछ रहे हैं?'), 'PRODUCT_CLARIFICATION')
   }
   const verified = chosen && fresh(chosen, now)
+  if (verified && intent === 'product_details') {
+    const field = /brand/i.test(input.text) ? 'brand' : 'material'
+    const detail = chosen.attributes[field]
+    if (!detail || variantRequested) return result('handoff', '', 'MISSING_VERIFIED_FACT', [chosen])
+    const label = field === 'brand' ? say('Brand', 'Brand', 'ब्रांड') : say('Material', 'Material', 'सामग्री')
+    return result('reply', `${chosen.name} · ${label} — ${detail}\n${chosen.url}`, 'VERIFIED_ATTRIBUTE', [chosen])
+  }
   const matching = verified ? chosen.variants.filter(variant => matchesVariant(variant, query)) : []
   if (verified && intent === 'variant' && !size && !color && !shade) {
     const field = /colou?r|रंग/i.test(input.text) ? 'color' : /shade/i.test(input.text) ? 'shade' : 'size'

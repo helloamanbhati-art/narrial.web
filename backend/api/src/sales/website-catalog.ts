@@ -14,7 +14,7 @@ export function publicIpv4(address: string) {
   return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(address) && address.split('.').every(part => Number(part) <= 255) && !forbiddenAddresses.check(address, 'ipv4')
 }
 
-function websiteUrl(value: unknown): URL {
+export function websiteUrl(value: unknown): URL {
   const url = new URL(purchaseUrl(value))
   // A discovery request never carries credentials, query parameters, or fragments.
   if (url.search || url.hash) problem(422, 'INVALID_WEBSITE_URL', 'Enter an HTTPS store or product page without query parameters.')
@@ -92,8 +92,8 @@ const entries = (value: unknown) => Array.isArray(value) ? value : value ? [valu
 const types = (value: unknown) => entries(value).map(String)
 const isType = (value: unknown, name: string) => types(value).some(type => type === name || type === `https://schema.org/${name}` || type === `http://schema.org/${name}`)
 
-function verifiedUrl(value: unknown, base: URL, sameOrigin: boolean) {
-  if (typeof value !== 'string') return null
+export function verifiedUrl(value: unknown, base: URL, sameOrigin: boolean) {
+  if (typeof value !== 'string' || !value.trim()) return null
   try {
     const url = new URL(value, base)
     const result = purchaseUrl(url.href)
@@ -132,7 +132,7 @@ export function extractWebsiteProducts(html: string, page: URL, observedAt: stri
     const rawPrice = offer?.price
     const parsedPrice = typeof rawPrice === 'number' ? rawPrice : typeof rawPrice === 'string' && /^\d+(?:\.\d{1,3})?$/.test(rawPrice) ? Number(rawPrice) : null
     const images = entries(row.image).map(value => verifiedUrl(typeof value === 'string' ? value : object(value).url, page, false)).filter((value): value is string => !!value).slice(0, 8)
-    const sku = 'WEB-' + createHash('sha256').update(url).digest('hex').slice(0, 24).toUpperCase()
+    const sku = websiteSku(url)
     try {
       const product = parseProduct({ sku, name: plain(row.name, 120), description: plain(row.description, 1200),
         category: plain(row.category, 60) || 'general', currency, price: parsedPrice,
@@ -145,6 +145,9 @@ export function extractWebsiteProducts(html: string, page: URL, observedAt: stri
   return [...products.values()]
 }
 
+export function websiteSku(url: string) {
+  return 'WEB-' + createHash('sha256').update(url).digest('hex').slice(0, 24).toUpperCase()
+}
 function isProductPath(path: string) { return /\/(?:products?|items?)\/[^/]+\/?$/i.test(path) }
 function productLinks(html: string, root: URL) {
   const result = new Map<string, URL>()

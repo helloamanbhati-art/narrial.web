@@ -151,7 +151,7 @@
 }
 .dash-website-controls input::placeholder { color: var(--d-muted); opacity: 1; }
 .dash-website-controls input[aria-invalid=true] { border-color: var(--d-error); }
-.dash-website-controls button:is(.dash-primary, .is-draft) {
+.dash-website-controls button.dash-primary {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -162,7 +162,44 @@
   font-weight: 650;
 }
 .dash-website-controls button:hover { filter: brightness(1.15); }
-.dash-website-controls .is-draft svg { width: 16px; height: 16px; }
+.dash-website p { margin: 7px 0; font-size: 12px; color: var(--d-muted); }
+.dash-website summary { cursor: pointer; padding-block: 7px; }
+.dash-website svg { width: 16px; height: 16px; flex-shrink: 0; }
+.dash-website .site-warning { color: #f7ca81; }
+.site-panel, .site-steps {
+  background: var(--d-card);
+  border: 1px solid var(--d-border);
+  padding: 16px;
+  border-radius: 12px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.site-steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); gap: 16px; }
+.site-steps li, .site-summary, .site-row, .site-row label { display: flex; align-items: center; gap: 12px; }
+.site-steps li { color: var(--d-muted); align-items: flex-start; }
+.site-steps li > span { display: grid; place-items: center; border: 1px solid var(--d-border); border-radius: 50%; width: 28px; height: 28px; flex: none; }
+.site-steps small, .site-row strong { display: block; }
+.site-steps li[aria-current], .site-row strong, .site-panel p[role=status] { color: var(--d-text); }
+.site-steps :is(.done,[aria-current]) > span { color: var(--d-accent); background: var(--d-accent-bg); }
+@media (prefers-reduced-motion: no-preference) {
+  .site-steps [aria-current] svg { animation: website-spin 1.1s linear infinite; }
+}
+@keyframes website-spin { to { transform: rotate(360deg); } }
+.site-summary { flex-wrap: wrap; color: var(--d-accent); }
+.site-summary > div { flex: 1 1 200px; min-width: 0; }
+.site-summary p { margin: 2px 0; }
+.site-panel p[role=status] { font-weight: 650; font-size: 15px; }
+.site-results { margin-block: 14px; max-height: min(440px,55vh); overflow-y: auto; overscroll-behavior: contain; }
+.site-row { border-top: 1px solid var(--d-border); padding: 12px 0; justify-content: space-between; color: var(--d-muted); }
+.site-row label { cursor: pointer; white-space: pre-line; }
+.site-row strong:first-letter { text-transform: uppercase; }
+.site-row img { width: 48px; height: 48px; flex: none; border-radius: 6px; object-fit: cover; }
+.site-row input[type=checkbox] { accent-color: var(--d-accent); width: 17px; height: 17px; flex: none; margin: 0; }
+.site-row a { color: var(--d-focus); padding: 6px; }
+.site-row > a { display: grid; place-items: center; min-height: 40px; min-width: 40px; }
+.site-panel .site-disconnect { margin-top: 12px; background: transparent; color: var(--d-muted); font-size: 12px; }
+.site-review button.dash-primary { width: auto; min-height: 40px; justify-content: center; font-size: 13px; font-weight: 650; }
+.site-results h2 { margin: 16px 0 8px; font-size: 14px; }
 .dash-website > [role=alert] { margin: 5px 0 0; color: var(--d-error); font-size: 11px; }
 
 .dash-insights { margin-top: 12px; gap: 10px; }
@@ -256,7 +293,12 @@
 
 @media (max-width: 600px) {
   .dash-website-controls { grid-template-columns: minmax(0, 1fr); }
-  .dash-website-controls input, .dash-website-controls button:is(.dash-primary, .is-draft) { height: 44px; font-size: 14px; }
+  .dash-website-controls input, .dash-website-controls button.dash-primary { height: 44px; font-size: 14px; }
+  .site-steps { grid-template-columns: 1fr; }
+  .site-panel { padding: 12px; }
+  .site-review button.dash-primary, .site-panel .site-disconnect { width: 100%; min-height: 44px; }
+  .site-row, .site-row label { gap: 8px; }
+  .site-row img { width: 36px; height: 36px; }
   .dash-website-controls input { font-size: 16px; }
   .dash-website > [role=alert] { margin-top: 8px; font-size: 12px; }
   .dash-content { width: calc(100% - 20px); padding-top: 14px; }

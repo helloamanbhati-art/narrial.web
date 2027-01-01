@@ -301,8 +301,8 @@ function Catalog({ api, revision, write, owner, operator }: { api: SalesApi; rev
       {!items.length && <p>No products found.</p>}
       {items.map(item => <article className="sales-card" key={item.id}><h2>{item.name}</h2>
         <p>{item.sku} · {item.category} · {item.price === null ? 'Price unknown' : `${item.currency} ${item.price}`} · {label(item.availability)}</p>
-        <p>{item.source} · {item.archived_at ? 'Archived' : item.verified_at ? `${Date.now() - +new Date(item.verified_at) >= (item.sku.startsWith('FEED-') ? 86400000 : 604800000) ? 'Stale since verification on' : 'Verified'} ${formatDate(item.verified_at)}` : 'Unverified'}</p>
-        {owner && !item.archived_at && <div className="sales-actions">{!item.sku.startsWith('FEED-') && <button onClick={() => setEditing(item)}>Edit</button>}
+        <p>{item.source} · {item.archived_at ? 'Archived' : item.verified_at ? `${Date.now() - +new Date(item.verified_at) >= (/^(FEED|SITE)-/.test(item.sku) ? 86400000 : 604800000) ? 'Stale since verification on' : 'Verified'} ${formatDate(item.verified_at)}` : 'Unverified'}</p>
+        {owner && !item.archived_at && <div className="sales-actions">{!/^(FEED|SITE)-/.test(item.sku) && <button onClick={() => setEditing(item)}>Edit</button>}
           <button onClick={() => { if (window.confirm(`Archive ${item.name}?`)) void write(`catalog/${item.id}/archive`, {}) }}>Archive</button></div>}
       </article>)}
       <Pagination offset={offset} count={items.length} setOffset={setOffset} />
@@ -336,7 +336,7 @@ function Catalog({ api, revision, write, owner, operator }: { api: SalesApi; rev
           placeholder={JSON.stringify([{ ...empty, verified: false }], null, 2)} /></label>
         {importError && <p role="alert">{importError}</p>}<button type="submit">Import products</button>
       </form></details>}
-    {operator && <Automation api={api} revision={revision} owner={owner} operator={operator} />}
+    {operator && <Automation api={api} revision={revision} owner={owner} operator={operator} write={write} reviewRequired={knowledge.data?.business.approvalRequired ?? true} />}
     <Read result={knowledge}>{value => <Knowledge initial={value} write={write} owner={owner} />}</Read>
     <Read result={active}>{products => <Mapping api={api} revision={revision} products={products} write={write} owner={owner} />}</Read>
   </>
@@ -451,7 +451,9 @@ function Review({ item, paused, write, operator }: { item: Message; paused: bool
   </>}</div>
 }
 
-function Automation({ api, revision, owner, operator }: { api: SalesApi; revision: number; owner: boolean; operator: boolean }) {
+function Automation({ api, revision, owner, operator, write, reviewRequired }: {
+  api: SalesApi; revision: number; owner: boolean; operator: boolean; write: Write; reviewRequired: boolean
+}) {
   const result = useSalesRead<Readiness>(api, 'automation', revision)
   const [text, setText] = useState('')
   const [media, setMedia] = useState('')
@@ -463,6 +465,15 @@ function Automation({ api, revision, owner, operator }: { api: SalesApi; revisio
   return <><Read result={result}>{data => <section className="sales-card">
     <p>Automation is {data.enabled ? 'enabled' : 'off'}. {data.aiConfigured ? 'AI provider configured (live response not verified here).' : 'Deterministic replies available.'}</p>
     {!!data.missing.length && <ul>{data.missing.map(item => <li key={item}>{item}</li>)}</ul>}
+    {owner && <>
+      <p>{reviewRequired ? 'Replies require review. To send automatically, turn off review in Approved business knowledge and save.' :
+        'When active, the assistant can send verified replies to Instagram customers automatically.'}</p>
+      <button type="button" disabled={!data.enabled && !data.ready} onClick={() => {
+        if (data.enabled || window.confirm('Start the catalog assistant for this Instagram account? Your saved review setting will apply.')) {
+          void write('automation', { enabled: !data.enabled })
+        }
+      }}>{data.enabled ? 'Pause catalog assistant' : 'Start catalog assistant'}</button>
+    </>}
   </section>}</Read>
     {operator && <form className="sales-card sales-form" onSubmit={event => {
       event.preventDefault(); setError(''); setPreview(undefined); setUsage(null); setTesting(true)

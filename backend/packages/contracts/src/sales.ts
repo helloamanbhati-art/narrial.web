@@ -110,6 +110,28 @@ export type CatalogProduct = CatalogInput & {
   verified_at: string | null
   archived_at: string | null
 }
+export type WebsiteFact = {
+  kind: PolicyKind | 'about'
+  text: string
+  url: string
+}
+export type WebsiteSnapshot = {
+  observedAt: string
+  products: CatalogInput[]
+  facts: WebsiteFact[]
+  warnings: string[]
+  analysis: 'structured' | 'ai' | 'fallback'
+  matches: { mediaId: string; accountId: string; mediaType: string; caption: string; sku: string }[]
+}
+export type WebsiteConnection = {
+  scanId: string
+  url: string
+  stage: 'checking' | 'reading' | 'analyzing' | 'saving' | 'review' | 'connected' | 'failed'
+  pages: number
+  error: string | null
+  snapshot: WebsiteSnapshot | null
+  approved: { observedAt: string; products: number; facts: number; matches: number } | null
+}
 export type BusinessSettings = {
   language: 'match' | 'en' | 'hi' | 'hinglish'
   tone: string
@@ -119,7 +141,7 @@ export type BusinessSettings = {
 }
 export const policyKinds = ['shipping', 'delivery', 'return', 'exchange', 'payment', 'faq'] as const
 export type PolicyKind = typeof policyKinds[number]
-export type SalesIntent = 'price' | 'availability' | 'variant' | 'product_link' | 'recommendation' | 'delivery' | 'return' | 'payment' | 'objection' | 'buying_interest' | 'complaint' | 'unrelated'
+export type SalesIntent = 'price' | 'availability' | 'variant' | 'product_link' | 'product_details' | 'recommendation' | 'delivery' | 'return' | 'payment' | 'objection' | 'buying_interest' | 'complaint' | 'unrelated'
 export type SalesDecision = {
   intent: SalesIntent
   action: 'reply' | 'clarify' | 'recommend' | 'handoff' | 'no_reply'

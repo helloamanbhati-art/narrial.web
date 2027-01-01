@@ -9,6 +9,8 @@ import { decryptAccessToken } from '../meta/token-encryption.js'
 import { catalog, inputText, knowledge, saveKnowledge, saveProduct } from './catalog.js'
 import { applyCatalogFeed, readCatalogFeed } from './catalog-feed.js'
 import { previewWebsiteCatalog, type ReadWebsitePage } from './website-catalog.js'
+import { connectWebsite, reviewWebsite, websiteStatus } from './website-connection.js'
+import type { WebsiteModel } from './website-learning.js'
 import { createContactPictureLookup, instagramContacts } from './contacts.js'
 import { audit, igId, object, problem, transaction, uuid, type Database } from './db.js'
 import { decide } from './decision.js'
@@ -75,6 +77,7 @@ export function createSalesRoutes(options: {
   wake?: QueueSignals
   counts?: CountsCache
   websiteReader?: ReadWebsitePage
+  websiteModel?: WebsiteModel
 }) {
   const { db } = options
   const websiteRequests = new Map<string, number>()
@@ -108,7 +111,7 @@ export function createSalesRoutes(options: {
       exists(select 1 from media_products m join catalog_products p on (p.workspace_id,p.id)=(m.workspace_id,m.product_id)
         join media_items ig on (ig.workspace_id,ig.id)=(m.workspace_id,m.media_id)
         where m.workspace_id=w.id and ig.connection_id=c.id and m.account_id=c.external_account_id
-        and p.archived_at is null and p.verified_at>now()-case when p.sku like 'FEED-%' then interval '1 day' else interval '7 days' end
+        and p.archived_at is null and p.verified_at>now()-case when p.sku like 'FEED-%' or p.facts->>'source' like 'Connected website: %' then interval '1 day' else interval '7 days' end
         and p.facts->>'price' is not null and p.facts->>'availability' <> 'unknown') as "productReady"
       from workspaces w left join channel_connections c on c.workspace_id=w.id and c.provider='INSTAGRAM'
       left join instagram_connection_credentials k on k.connection_id=c.id where w.id=$1`, [workspace])
@@ -144,6 +147,10 @@ export function createSalesRoutes(options: {
     const page = Math.min(1000, Math.max(0, Number.parseInt(url.searchParams.get('offset') ?? '0', 10) || 0))
 
     if (request.method === 'GET') {
+      if (path === 'website') {
+        await authorize('KNOWLEDGE_READ')
+        return websiteStatus(db,workspace)
+      }
       if (path === 'catalog') {
         await authorize('KNOWLEDGE_READ')
         return catalog(db, workspace, { search: url.searchParams.get('q')?.slice(0, 100), offset: page, includeArchived: url.searchParams.get('archived') === 'true' })
@@ -351,7 +358,9 @@ export function createSalesRoutes(options: {
       }
     }
     if (request.method === 'POST') {
-      if (path === 'catalog/website-preview' || path === 'catalog/feed-sync') {
+      if (path === 'website/approve' || path === 'website/disconnect') return command('KNOWLEDGE_MANAGE',
+        (client, body, actor) => reviewWebsite(client,workspace,body,actor,path === 'website/disconnect'))
+      if (path === 'catalog/website-preview' || path === 'catalog/feed-sync' || path === 'website/connect') {
         const session = await authorize('KNOWLEDGE_MANAGE')
         const value = decodeJson(await readBody(request, 4096))
         const now = Date.now()
@@ -362,6 +371,17 @@ export function createSalesRoutes(options: {
         websiteRequests.set(workspace, now + 30_000)
         websiteActive++
         try {
+          if (path === 'website/connect') return await connectWebsite(db,workspace,value,session.clerkUserId,requestId,{
+            read: options.websiteReader, model: options.websiteModel,
+            media: async () => {
+              const connection = await options.connections.get(workspace)
+              if (!connection?.encryptedToken || connection.status.state !== 'ACTIVE' || connection.status.requiresReauthorization ||
+                !connection.status.grantedScopes.includes('instagram_basic')) return null
+              const accountId = connection.status.externalAccountId
+              const profile = await options.meta.getBusinessProfile(accountId, decryptAccessToken(connection.encryptedToken,options.encryptionKey))
+              return { accountId, items: profile.recentMedia }
+            },
+          })
           if (path === 'catalog/website-preview') {
             const preview = await previewWebsiteCatalog(value, options.websiteReader)
             const existing = await db.query<{sku:string}>('select sku from catalog_products where workspace_id=$1 and sku=any($2::text[])',

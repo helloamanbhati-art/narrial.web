@@ -42,7 +42,7 @@ export async function loadSalesInput(db: Db, workspace: string, text: string, me
   return {
     text, catalog: rows.map(({ facts, ...row }) => ({ ...facts, ...row })), mapped: mappings,
     previous, priorVariant: conversation?.variant, history, lastReply, hasMedia: Boolean(media), caption: mapped.rows[0]?.caption ?? undefined,
-    knowledge: await knowledge(db, workspace),
+    knowledge: await knowledge(db, workspace, true),
   }
 }
 

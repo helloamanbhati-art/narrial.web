@@ -4,6 +4,7 @@ import { ArrowRight, ChevronRight, Clock3, Link2, Plus, Sparkles } from 'lucide-
 import type { Workspace } from './instagram-connection'
 import { AutomationCover, type MediaCover } from './AutomationCover'
 import { WebsiteConnectionCard } from './WebsiteConnectionCard'
+import type { SalesApi } from './sales-api'
 
 export type MetricRange = '24h' | '7d' | '30d' | 'all'
 export function topAutomation(summary?: DashboardSummary) {
@@ -41,7 +42,8 @@ function Metric({ label, value, tone }: { label: string; value: number; tone: st
   return <article className={`is-${tone}`}><small><i />{label}</small><strong>{value.toLocaleString()}</strong></article>
 }
 
-export function DashboardHome({ workspace, summary, media, range, onRangeChange, onPageChange, onNewAutomation, setup, loading, error, onRetry }: {
+export function DashboardHome({ workspace, api, summary, media, range, onRangeChange, onPageChange, onNewAutomation, setup, loading, error, onRetry }: {
+  api?: SalesApi | null
   workspace: Workspace | null
   media?: MediaCover[]
   summary?: DashboardSummary
@@ -71,7 +73,7 @@ export function DashboardHome({ workspace, summary, media, range, onRangeChange,
       {error && <div className="dash-data-error" role="alert"><span>{error}</span><button type="button" onClick={onRetry}>Try again</button></div>}
       {loading && !summary && <div className="dash-home-skeleton" role="status" aria-label="Loading dashboard data"><i /><i /><i /><i /></div>}
       {setup}
-      {workspace && <WebsiteConnectionCard key={workspace.id} workspaceId={workspace.id} />}
+      {workspace && <WebsiteConnectionCard key={workspace.id} api={api} owner={workspace.role === 'OWNER'} onCatalog={() => onPageChange('catalog')} />}
       {summary && <>
         <section className="dash-insights" aria-label="Dashboard insights">
           <article><header><small>Time saved this period · est.</small><span className="is-green"><Clock3 /></span></header><strong>{summary.timeSavedMinutes.toLocaleString()} <small>min</small></strong><div className="dash-empty-track" /><p>{summary.handled.toLocaleString()} successful {summary.handled === 1 ? 'reply' : 'replies'}</p></article>

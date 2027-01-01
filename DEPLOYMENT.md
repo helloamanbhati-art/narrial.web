@@ -64,6 +64,8 @@ npm run db:migrate
 
 Do not run migrations concurrently from multiple API replicas.
 
+The dashboard website connector requires migration `0009_website_connections`. See [website setup and model settings](docs/website-connection.md) for supported providers, request timeouts and verification.
+
 ## Sales worker
 
 For a published chat, send a matching DM from a different Instagram account and check the Automations list. A queued reply has matched the trigger. A sent reply has a confirmed Instagram message ID. Check the recipient inbox for delivery. If the result is unknown, check Instagram before retrying.
