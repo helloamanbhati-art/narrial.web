@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ProductHome, sidebarWheelStep, WorkspaceRail } from './ProductHome'
+import { MobileNavigation, ProductHome, sidebarWheelStep, WorkspaceRail } from './ProductHome'
 import { InstagramConnectionCard } from './InstagramConnectionCard'
 import { InstagramProfileBuilder } from './InstagramProfileBuilder'
 
@@ -47,6 +47,16 @@ describe('Narrial product home', () => {
     expect(markup).toContain('role="separator"')
     expect(markup).toContain('aria-label="Resize sidebar"')
     expect(markup).toContain('role="status" aria-label="Loading dashboard data"')
+  })
+
+  it('keeps mobile workspace navigation accessible in automation editors', () => {
+    const props = { page: 'chat-editor', expanded: false, onNavigate() {}, onToggle() {} } as const
+    const markup = renderToStaticMarkup(<MobileNavigation {...props} />)
+    expect(markup).toContain('aria-label="Mobile workspace navigation"')
+    expect(markup).toMatch(/aria-current="page"[^>]*>.*?<span>Automations<\/span>/)
+    expect(markup).toContain('aria-expanded="false" aria-label="Open menu"')
+    expect(renderToStaticMarkup(<MobileNavigation {...props} expanded />))
+      .toContain('aria-expanded="true" aria-label="Close menu"')
   })
 
   it('shrinks and expands with the wheel and leaves zoom shortcuts untouched', () => {

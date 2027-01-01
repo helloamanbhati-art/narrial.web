@@ -179,7 +179,7 @@ export function AutomationsScreen({ items = [], media, storyDraft, loading = fal
           {items.length ? <button type="button" onClick={clearFilters}>Clear filters</button> : onCreateAutomation && <button type="button" onClick={() => onCreateAutomation('comments')}>Set up comment replies</button>}
         </div>}
       </section>
-      {filter === 'all' && !query.trim() && !loading && storyDraft}
+      {filter === 'all' && !query.trim() && !loading && !error && storyDraft}
     </div>
     {showNewAutomation && <AutomationSelectionModal onClose={closeNewAutomation} onSelect={onCreateAutomation} />}
     {deleteTarget && onDelete && <DeleteAutomationDialog item={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={() => onDelete(deleteTarget)} />}

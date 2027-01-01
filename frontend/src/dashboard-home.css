@@ -830,3 +830,16 @@ a.contact-source:hover strong { text-decoration: underline; }
   .contacts-tools { width: 100%; }
   .contacts-search { min-width: 0; flex: 1; }
 }
+
+/* Actual automation media covers, without changing automation execution. */
+.automation-avatar { position: relative; }
+.automation-avatar > img { display: block; border-radius: 0; }
+.dash-automation-name .automation-avatar { width: 34px; height: 34px; }
+.dash-automation-name .automation-avatar img { width: 100%; height: 100%; border-radius: 0; }
+.automation-avatar.is-collection:has(> span) { grid-template: repeat(2,minmax(0,1fr)) / repeat(2,minmax(0,1fr)); gap: 1px; }
+.automation-avatar.is-collection > span { min-width: 0; min-height: 0; overflow: hidden; display: grid; place-items: center; }
+.automation-avatar.is-collection > span > svg { width: 10px; height: 10px; }
+.automation-avatar .automation-cover-play { position: absolute; bottom: 2px; right: 2px; width: 12px; height: 12px; padding: 2px; border-radius: 3px; background: #000a; color: #fff; }
+.automation-story-draft { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; padding: 8px 10px; border: 1px solid var(--d-border); border-radius: 10px; }
+.automation-story-draft .automation-identity { padding: 0; }
+.automation-story-draft .automation-more { flex: 0 0 44px; width: 44px; height: 44px; }

@@ -3,35 +3,39 @@ import { Clapperboard, Grid2X2, Image as ImageIcon, Images, MessageCircleMore, P
 import type { PublishedAutomation } from '../../backend/packages/contracts/src/sales'
 import type { InstagramMedia } from './AutomationEditor'
 import type { SalesApi } from './sales-api'
-import { useSalesRead } from './use-sales-read'
 
 export type MediaCover = Pick<InstagramMedia, 'id' | 'mediaType' | 'previewUrl'>
 
-export function useAutomationCovers(api: SalesApi | null, items: PublishedAutomation[] = []) {
+export function useAutomationCovers(api: SalesApi | null, accountId: string | null, items: PublishedAutomation[] = []) {
   const comments = items.filter(item => item.type === 'COMMENT_TO_DM')
-  const { data: recent } = useSalesRead<MediaCover[]>(api, comments.length ? 'media' : null, 0)
-  const [older, setOlder] = useState<MediaCover[]>([])
-  // The gallery only includes the latest 25 posts. Look up older selections once per ID.
-  const missing = recent && [...new Set(comments.map(item => item.mediaId)
-    .filter(id => id && !recent.some(post => post.id === id)))].join(',')
+  const needsMedia = Boolean(accountId) && comments.length > 0
+  const ids = [...new Set(comments.map(item => item.mediaId).filter((id): id is string => Boolean(id)))].join(',')
+  const [result, setResult] = useState<{ api: SalesApi; accountId: string | null; ids: string; covers: MediaCover[] }>()
   useEffect(() => {
-    setOlder([])
-    if (!api || !missing) return
+    if (!api || !needsMedia) return
     const controller = new AbortController()
     const { signal } = controller
-    async function load(client: SalesApi, ids: string[]) {
-      for (const id of ids) {
+    async function load(client: SalesApi) {
+      let covers: MediaCover[] = []
+      try { covers = await client.get<MediaCover[]>('media', signal) } catch { /* Keep unavailable covers as icons. */ }
+      if (signal.aborted) return
+      setResult({ api: client, accountId, ids, covers })
+      const missing = ids.split(',').filter(id => id && !covers.some(post => post.id === id))
+      for (const id of missing) {
         if (signal.aborted) return
         try {
           const cover = await client.get<MediaCover>(`media?kind=cover&id=${encodeURIComponent(id)}`, signal)
-          if (!signal.aborted && cover.id === id) setOlder(previous => [...previous, cover])
-        } catch { /* An unavailable post should not hide the rest of the list. */ }
+          if (!signal.aborted && cover?.id === id) {
+            covers = [...covers, cover]
+            setResult({ api: client, accountId, ids, covers })
+          }
+        } catch { /* A missing or deleted post should not hide other rows. */ }
       }
     }
-    void load(api, missing.split(','))
+    void load(api)
     return () => controller.abort()
-  }, [api, missing])
-  return recent ? [...recent, ...older] : []
+  }, [api, accountId, needsMedia, ids])
+  return needsMedia && result?.api === api && result.accountId === accountId && result.ids === ids ? result.covers : []
 }
 
 function isReel(post: MediaCover) {
@@ -61,7 +65,7 @@ export function AutomationCover({ item, media = [] }: { item: PublishedAutomatio
     </span>
   }
   const post = media.find(entry => entry.id === item.mediaId)
-  const label = post ? isReel(post) ? 'Reel' : 'Post' : 'Selected post or Reel'
+  const label = post ? /reel/i.test(post.mediaType) ? 'Reel' : isReel(post) ? 'Video post' : 'Post' : 'Selected post or Reel'
   return <span className="automation-avatar" role="img" aria-label={label}>
     {post ? <CoverImage post={post} /> : <ImageIcon />}
   </span>

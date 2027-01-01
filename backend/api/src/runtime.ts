@@ -53,7 +53,7 @@ export function createApiRuntime(environment: NodeJS.ProcessEnv = process.env) {
     COMMENT: new QueueWake(() => redis.publish('COMMENT')),
   }
   const sales = createSalesRoutes({ db: pool, wake, counts: redis.counts, authorizer, identityResolver, connections: connectionStore, meta: metaClient,
-    encryptionKey: metaConfig.tokenEncryptionKey, accounts: allowedAccounts(environment), aiConfigured: Boolean(openAiSalesModel(environment)) })
+    encryptionKey: metaConfig.tokenEncryptionKey, accounts: allowedAccounts(environment), aiConfigured: Boolean(openAiSalesModel(environment)), model: openAiSalesModel(environment) })
   const dependencies = { identityResolver, instagramAuthorization, instagramCallback, instagramStatus, currentWorkspace, corsAllowedOrigins,
     sales, salesLinks: pool, instagramWebhook: { db: pool, config: metaConfig, wake } }
   const server = createApiServer(dependencies)

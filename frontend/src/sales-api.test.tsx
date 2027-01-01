@@ -36,3 +36,14 @@ it('uses authenticated workspace catalog and review routes and surfaces API erro
   expect(fetcher.mock.calls[1][1]).toMatchObject({ method: 'POST',
     headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' } })
 })
+
+it('exposes feed sync and safe preview only to permitted merchant roles', () => {
+  const owner = renderToStaticMarkup(<SalesWorkspace page="catalog" workspace={workspace} getToken={getToken} />)
+  expect(owner).toContain('Sync a merchant product feed')
+  expect(owner).toContain('Preview a grounded reply')
+  expect(owner).toContain('No Instagram message is sent')
+  expect(owner).not.toContain('Enable automation')
+  const viewer = renderToStaticMarkup(<SalesWorkspace page="catalog" workspace={{...workspace,role:'VIEWER'}} getToken={getToken} />)
+  expect(viewer).not.toContain('Sync product feed')
+  expect(viewer).not.toContain('Preview reply')
+})

@@ -5,8 +5,10 @@ export const defaultBusiness: BusinessSettings = {
   language: 'match', tone: 'Warm and concise', preferences: '', handoff: '', approvalRequired: true,
 }
 export const freshnessMs = 7 * 86_400_000
+export const feedFreshnessMs = 86_400_000
+export const feedSourcePrefix = 'Merchant JSON feed: '
 export const fresh = (product: CatalogProduct, now = Date.now()) =>
-  !product.archived_at && product.verified_at !== null && now - +new Date(product.verified_at) < freshnessMs
+  !product.archived_at && product.verified_at !== null && now >= +new Date(product.verified_at) && now - +new Date(product.verified_at) < (product.source.startsWith(feedSourcePrefix) ? feedFreshnessMs : freshnessMs)
 
 export function inputText(value: unknown, field: string, max: number, required = false): string {
   if (typeof value !== 'string' || value.length > max || (required && !value.trim()) || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(value)) {
@@ -94,6 +96,7 @@ export async function catalog(db: Db, workspace: string, options: { search?: str
 
 export async function saveProduct(db: Db, workspace: string, value: unknown, id?: string) {
   const parsed = parseProduct(value)
+  if (parsed.source.startsWith(feedSourcePrefix) || parsed.sku.startsWith('FEED-')) problem(422, 'FEED_MANAGED_PRODUCT', 'Refresh feed-managed products through their original feed.')
   const args = [workspace, parsed.sku, parsed.name, parsed.category, JSON.stringify(parsed), object(value).verified === true]
   if (!id) {
     const { rows } = await db.query<ProductRow>(`insert into catalog_products
@@ -105,7 +108,7 @@ export async function saveProduct(db: Db, workspace: string, value: unknown, id?
   if (typeof version !== 'number' || !Number.isSafeInteger(version)) problem(422, 'INVALID_INPUT', 'Product version is required.')
   const { rows } = await db.query<ProductRow>(`update catalog_products set sku=$2,name=$3,category=$4,facts=$5,
     verified_at=case when $6 then now() end,version=version+1,updated_at=now()
-    where workspace_id=$1 and id=$7 and version=$8 and archived_at is null returning *`, [...args, id, version])
+    where workspace_id=$1 and id=$7 and version=$8 and archived_at is null and sku not like 'FEED-%' returning *`, [...args, id, version])
   if (!rows[0]) problem(409, 'PRODUCT_CHANGED', 'Refresh the catalog before editing this product.')
   return product(rows[0])
 }

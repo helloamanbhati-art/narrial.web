@@ -165,6 +165,22 @@ describe('Meta OAuth client', () => {
     expect(init.headers).toEqual({ Authorization: 'Bearer system-user-token' })
   })
 
+  it('returns an older Reel cover only when the connected account owns the media', async () => {
+    const account = '17841400000000000'
+    const media = '17900000000000000'
+    const thumbnail = 'https://scontent.cdninstagram.com/cover.jpg'
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ id: media, owner: { id: account },
+      media_product_type: 'REELS', media_type: 'VIDEO', thumbnail_url: thumbnail }))
+      .mockResolvedValueOnce(json({ id: media, owner: { id: '123' },
+        media_product_type: 'REELS', media_type: 'VIDEO', thumbnail_url: thumbnail }))
+    const client = createMetaClient(config, fetcher)
+    await expect(client.getMediaCover(account, media, 'system-user-token')).resolves.toEqual({ id: media, mediaType: 'REEL', previewUrl: thumbnail })
+    await expect(client.getMediaCover(account, media, 'system-user-token')).resolves.toBeNull()
+    await expect(client.getMediaCover(account, '../other', 'system-user-token')).resolves.toBeNull()
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(fetcher.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer system-user-token' })
+  })
+
   it('fetches the connected Instagram account picture with a server-side bearer token', async () => {
     const avatar = 'https://scontent.cdninstagram.com/avatar.jpg?oe=1234'
     const fetcher = vi.fn().mockResolvedValueOnce(json({ profile_picture_url: avatar }))

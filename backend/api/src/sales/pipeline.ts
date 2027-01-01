@@ -1,7 +1,7 @@
 import type { CatalogProduct, SalesDecision } from '@narrial/contracts'
 import type { createMetaClient, SalesSendResult } from '../meta/meta-client.js'
 import { decryptAccessToken } from '../meta/token-encryption.js'
-import { freshnessMs, knowledge } from './catalog.js'
+import { fresh, freshnessMs, knowledge } from './catalog.js'
 import { hasNewerMessage, transaction, uuid, type Database, type Db } from './db.js'
 import { generateDecision, type SalesModel } from './model.js'
 import { salesPromptVersion } from './instructions.js'
@@ -149,9 +149,9 @@ async function trustedReply(client: Db, event: Inquiry, claim: Claim, conversati
     const [id, version] = ref.split(':')
     const args = [event.workspace_id, id, Number(version)]
     if (decision.product_ids.includes(id)) {
-      const { rows: [row] } = await client.query<{facts: CatalogProduct}>(`select facts from catalog_products
+      const { rows: [row] } = await client.query<{facts: CatalogProduct; verified_at: string}>(`select facts,verified_at from catalog_products
         where workspace_id=$1 and id=$2 and version=$3 and archived_at is null and verified_at>$4 for share`, [...args, cutoff])
-      if (!row) return false
+      if (!row || !fresh({ ...row.facts, verified_at: row.verified_at, archived_at: null })) return false
       urls.add(row.facts.url)
       for (const variant of row.facts.variants) if (variant.url) urls.add(variant.url)
     } else {

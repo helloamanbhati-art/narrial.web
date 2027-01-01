@@ -125,6 +125,19 @@ function draftKey(workspaceId: string, draft: AutomationDraft) {
   return storageKey(workspaceId, draft.type) + (draft.version ? `:${draft.publicationId}` : '')
 }
 
+export function readSavedStoryDraft(workspaceId: string, accountId: string): AutomationDraft | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(storageKey(workspaceId, 'STORY_REPLY'))
+    if (!raw) return null
+    const saved = JSON.parse(raw) as Partial<AutomationDraft>
+    if (saved.type !== 'STORY_REPLY' || saved.id !== `story-reply-${workspaceId}` ||
+        saved.accountId !== accountId || saved.status !== 'draft' || typeof saved.name !== 'string' ||
+        (saved.mediaSelectionMode !== 'specific' && saved.mediaSelectionMode !== 'any')) return null
+    return loadAutomationDraft(workspaceId, 'STORY_REPLY')
+  } catch { return null }
+}
+
 export function persistAutomationDraft(workspaceId: string, draft: AutomationDraft) {
   window.localStorage.setItem(draftKey(workspaceId, draft), JSON.stringify(draft))
 }

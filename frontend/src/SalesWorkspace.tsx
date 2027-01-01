@@ -18,6 +18,8 @@ const ChatAutomationEditor = lazy(async () => ({ default: (await import('./ChatA
 const loadingEditor = <p role="status">Loading editor...</p>
 
 type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfigured: boolean }
+type WebsitePreview = { website: string; observedAt: string; products: CatalogInput[]; warnings: string[]; existingSkus?: string[] }
+
 type SalesPage = 'catalog' | 'inbox' | 'automations' | 'automation-editor' | 'story-editor' | 'chat-editor'
 type MerchantKnowledge = { business: BusinessSettings; policies: { kind: PolicyKind; text: string }[] }
 type Media = { id: string; caption: string | null; permalink: string | null; products: string[] }
@@ -34,7 +36,7 @@ function Read<T>({ result, children }: { result: { data?: T; error: string }; ch
   return children(result.data)
 }
 
-type Write = (path: string, body: unknown, refresh?: boolean) => Promise<boolean>
+type Write = (path: string, body: unknown, refresh?: boolean, onSuccess?: (result: unknown) => void) => Promise<boolean>
 
 function EditComment({ id, ...props }: React.ComponentProps<typeof AutomationEditor> & { id: string }) {
   const result = useSalesRead<SavedCommentAutomation>(props.api, `comment-automations/${encodeURIComponent(id)}`, 0)
@@ -61,13 +63,14 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
   const showPublished = (name: string) => setPublishedName(readPublishPopup() ? name : null)
   const owner = workspace.role === 'OWNER'
   const operator = workspace.role !== 'VIEWER'
-  const write: Write = async (path, body, refresh = true) => {
+  const write: Write = async (path, body, refresh = true, onSuccess) => {
     if (busy) return false
     setBusy(true)
     setMessage('')
     setError('')
     try {
-      await api.post(path, body)
+      const result = await api.post(path, body)
+      onSuccess?.(result)
       setMessage('Saved.')
       if (refresh) reload(value => value + 1)
       return true
@@ -89,7 +92,7 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
     </Suspense>
   }
 
-  if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner}
+  if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner} accountId={connection?.state === 'ACTIVE' && !connection.requiresReauthorization ? connection.externalAccountId : null}
     storyDraft={owner && connection?.state === 'ACTIVE' && !connection.requiresReauthorization &&
       <StoryDraftRow workspaceId={workspace.id} api={api} accountId={connection.externalAccountId} onEdit={() => onPageChange('story-editor')} />}
     saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} publishedName={publishedName}
@@ -110,7 +113,7 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
       <button type="button" onClick={() => reload(value => value + 1)}>Refresh</button></div>
     {message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
     <fieldset disabled={busy} className="sales-controls">
-      {page === 'catalog' && <Catalog api={api} revision={revision} write={write} owner={owner} />}
+      {page === 'catalog' && <Catalog key={workspace.id} api={api} revision={revision} write={write} owner={owner} operator={operator} />}
     </fieldset>
   </section>
 }
@@ -147,15 +150,15 @@ function ContactsDashboard({ api, revision, owner, connected, onRetry }: {
     canExport={owner} historyApi={owner ? api : undefined} onRetry={onRetry} />
 }
 
-function AutomationDashboard({ api, revision, write, owner, storyDraft, saving, saveError, onRetry, onCreateAutomation, onEdit,
+function AutomationDashboard({ api, revision, write, owner, accountId, storyDraft, saving, saveError, onRetry, onCreateAutomation, onEdit,
   publishedName, onPublished, onDismissPublished }: {
   api: SalesApi; revision: number; write: Write; owner: boolean; saving: boolean; saveError: string; onRetry: () => void
-  storyDraft?: ReactNode
+  accountId: string | null; storyDraft?: ReactNode
   onCreateAutomation: (type: AutomationOptionId) => void; onEdit: (item: PublishedAutomation) => void
   publishedName: string | null; onPublished: (name: string) => void; onDismissPublished: () => void
 }) {
   const { data, error } = useSalesRead<PublishedAutomation[]>(api, 'automations?range=7d', revision, true)
-  const media = useAutomationCovers(api, data)
+  const media = useAutomationCovers(api, accountId, data)
   function automationPath(item: PublishedAutomation) {
     const resource = item.type === 'COMMENT_TO_DM' ? 'comment-automations' : 'chat-automations'
     return `${resource}/${encodeURIComponent(item.id)}`
@@ -227,13 +230,63 @@ function ProductForm({ initial, onSave, onCancel }: {
   </form>
 }
 
-function Catalog({ api, revision, write, owner }: { api: SalesApi; revision: number; write: Write; owner: boolean }) {
+function WebsiteImport({ api, write }: { api: SalesApi; write: Write }) {
+  const [url, setUrl] = useState('')
+  const [authorized, setAuthorized] = useState(false)
+  const [preview, setPreview] = useState<WebsitePreview | null>(null)
+  const [selected, setSelected] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  return <section className="sales-card sales-form" aria-label="Connect website">
+    <h2>Import products from your website</h2>
+    <p>Paste your store or product page to preview public product information. Live stock and variants require a verified source.</p>
+    <form className="sales-form" onSubmit={event => {
+      event.preventDefault()
+      if (busy || !authorized) return
+      setBusy(true); setError(''); setSuccess(''); setPreview(null); setSelected([])
+      void api.post<WebsitePreview>('catalog/website-preview', { url: url.trim(), authorized }).then(result => {
+        setPreview(result); setSelected(result.products.filter(item => !result.existingSkus?.includes(item.sku)).map(item => item.sku))
+      }).catch(cause => setError(cause instanceof Error ? cause.message : 'Could not preview this website.')).finally(() => setBusy(false))
+    }}>
+      <label>Website URL<input type="url" required value={url} placeholder="https://yourstore.com" disabled={busy}
+        onChange={event => { setUrl(event.target.value); setPreview(null); setSelected([]); setSuccess(''); setError('') }} /></label>
+      <label className="sales-check"><input type="checkbox" checked={authorized} disabled={busy}
+        onChange={event => { setAuthorized(event.target.checked); if (!event.target.checked) { setPreview(null); setSelected([]) } }} /> I own or am authorized to import this store’s public product information.</label>
+      <button type="submit" disabled={busy || !authorized || !url.trim()}>{busy ? 'Checking website…' : 'Preview products'}</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {success && <p role="status">{success}</p>}
+    {preview && <div className="sales-form">
+      <p>{preview.products.length} products found on {preview.website} · {formatDate(preview.observedAt)}</p>
+      {preview.warnings.map(warning => <p key={warning}>{warning}</p>)}
+      {preview.products.map(item => <label className="sales-check" key={item.sku}>
+        <input type="checkbox" disabled={busy || preview.existingSkus?.includes(item.sku)} checked={selected.includes(item.sku)} onChange={event => setSelected(current =>
+          event.target.checked ? [...current, item.sku] : current.filter(sku => sku !== item.sku))} />
+        {item.name} · {item.price === null ? 'Price unknown' : `${item.currency} ${item.price}`} · Stock unverified{preview.existingSkus?.includes(item.sku) ? ' · Already in catalog; review the saved product' : ''}
+      </label>)}
+      {preview.products.length > 0 && <button type="button" disabled={busy || !selected.length} onClick={() => {
+        setBusy(true); setError(''); setSuccess('')
+        const records = preview.products.filter(item => selected.includes(item.sku)).map(item => ({ ...item, verified: false }))
+        void write('catalog/import', records).then(ok => { if (ok) {
+          setSuccess(`${records.length} products imported as unverified. Open each product to confirm its facts before allowing AI replies.`)
+          setPreview(null); setSelected([])
+        } }).finally(() => setBusy(false))
+      }}>Import {selected.length} selected products for review</button>}
+    </div>}
+  </section>
+}
+
+function Catalog({ api, revision, write, owner, operator }: { api: SalesApi; revision: number; write: Write; owner: boolean; operator: boolean }) {
   const [search, setSearch] = useState('')
   const [archived, showArchived] = useState(false)
   const [offset, setOffset] = useState(0)
   const [editing, setEditing] = useState<CatalogProduct | 'new' | null>(null)
   const [importText, setImportText] = useState('')
   const [importError, setImportError] = useState('')
+  const [feedUrl, setFeedUrl] = useState('')
+  const [feedAuthorized, setFeedAuthorized] = useState(false)
+  const [feedResult, setFeedResult] = useState<{imported:number;updated:number;skipped:number;invalidated:number;updatedAt:string} | null>(null)
   const result = useSalesRead<CatalogProduct[]>(api, `catalog?q=${encodeURIComponent(search)}&offset=${offset}&archived=${archived}`, revision)
   const active = useSalesRead<CatalogProduct[]>(api, `catalog?q=${encodeURIComponent(search)}&offset=${offset}`, revision)
   const knowledge = useSalesRead<MerchantKnowledge>(api, 'knowledge', revision)
@@ -248,12 +301,28 @@ function Catalog({ api, revision, write, owner }: { api: SalesApi; revision: num
       {!items.length && <p>No products found.</p>}
       {items.map(item => <article className="sales-card" key={item.id}><h2>{item.name}</h2>
         <p>{item.sku} · {item.category} · {item.price === null ? 'Price unknown' : `${item.currency} ${item.price}`} · {label(item.availability)}</p>
-        <p>{item.source} · {item.archived_at ? 'Archived' : item.verified_at ? `${Date.now() - +new Date(item.verified_at) >= 604800000 ? 'Stale since verification on' : 'Verified'} ${formatDate(item.verified_at)}` : 'Unverified'}</p>
-        {owner && !item.archived_at && <div className="sales-actions"><button onClick={() => setEditing(item)}>Edit</button>
+        <p>{item.source} · {item.archived_at ? 'Archived' : item.verified_at ? `${Date.now() - +new Date(item.verified_at) >= (item.sku.startsWith('FEED-') ? 86400000 : 604800000) ? 'Stale since verification on' : 'Verified'} ${formatDate(item.verified_at)}` : 'Unverified'}</p>
+        {owner && !item.archived_at && <div className="sales-actions">{!item.sku.startsWith('FEED-') && <button onClick={() => setEditing(item)}>Edit</button>}
           <button onClick={() => { if (window.confirm(`Archive ${item.name}?`)) void write(`catalog/${item.id}/archive`, {}) }}>Archive</button></div>}
       </article>)}
       <Pagination offset={offset} count={items.length} setOffset={setOffset} />
     </>}</Read>
+    {owner && <WebsiteImport api={api} write={write} />}
+    {owner && <section className="sales-card sales-form"><h2>Sync a merchant product feed</h2>
+      <p>For stores with an authorized JSON catalog feed. Sync current prices and variants into your workspace; facts expire 24 hours after the feed's update time. Sync again whenever inventory changes. This is not automatic Shopify or WooCommerce synchronization.</p>
+      <details><summary>Required feed format</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify({complete:true,updatedAt:new Date().toISOString(),products:[{...empty,sku:'SHIRT-01',name:'Checked shirt',category:'clothing',price:999,url:'https://yourstore.com/products/shirt',availability:'in_stock',source:undefined}]}, null, 2)}</pre></details>
+      <form className="sales-form" onSubmit={event => {
+        event.preventDefault()
+        if (feedAuthorized && window.confirm('Sync this complete merchant feed? Products absent from it will become unverified.')) {
+          setFeedResult(null)
+          void write('catalog/feed-sync', {url:feedUrl.trim(),authorized:true}, true, result => setFeedResult(result as NonNullable<typeof feedResult>))
+        }
+      }}>
+        <label>JSON feed URL<input type="url" required placeholder="https://yourstore.com/catalog.json" value={feedUrl} onChange={event => {setFeedUrl(event.target.value);setFeedAuthorized(false);setFeedResult(null)}} /></label>
+        <label className="sales-check"><input type="checkbox" checked={feedAuthorized} onChange={event => setFeedAuthorized(event.target.checked)} /> I authorize this complete, current catalog as a source for customer replies.</label>
+        <button type="submit" disabled={!feedAuthorized || !feedUrl.trim()}>Sync product feed</button>
+        {feedResult && <p role="status">{feedResult.imported} imported · {feedResult.updated} updated · {feedResult.skipped} unchanged or archived · {feedResult.invalidated} no longer verified. Feed updated {formatDate(feedResult.updatedAt)}.</p>}
+      </form></section>}
     {owner && <details className="sales-card"><summary>Import verified product data</summary>
       <form className="sales-form" onSubmit={event => {
         event.preventDefault()
@@ -267,6 +336,7 @@ function Catalog({ api, revision, write, owner }: { api: SalesApi; revision: num
           placeholder={JSON.stringify([{ ...empty, verified: false }], null, 2)} /></label>
         {importError && <p role="alert">{importError}</p>}<button type="submit">Import products</button>
       </form></details>}
+    {operator && <Automation api={api} revision={revision} owner={owner} operator={operator} />}
     <Read result={knowledge}>{value => <Knowledge initial={value} write={write} owner={owner} />}</Read>
     <Read result={active}>{products => <Mapping api={api} revision={revision} products={products} write={write} owner={owner} />}</Read>
   </>
@@ -381,26 +451,32 @@ function Review({ item, paused, write, operator }: { item: Message; paused: bool
   </>}</div>
 }
 
-function Automation({ api, revision, write, owner, operator }: { api: SalesApi; revision: number; write: Write; owner: boolean; operator: boolean }) {
+function Automation({ api, revision, owner, operator }: { api: SalesApi; revision: number; owner: boolean; operator: boolean }) {
   const result = useSalesRead<Readiness>(api, 'automation', revision)
   const [text, setText] = useState('')
   const [media, setMedia] = useState('')
   const [preview, setPreview] = useState<SalesDecision>()
   const [error, setError] = useState('')
   const [testing, setTesting] = useState(false)
+  const [useAI, setUseAI] = useState(false)
+  const [usage, setUsage] = useState<{calls:number;tokens:number} | null>(null)
   return <><Read result={result}>{data => <section className="sales-card">
-    <p>Automation is {data.enabled ? 'enabled' : 'off'}. {data.aiConfigured ? 'AI provider configured.' : 'Deterministic replies available.'}</p>
+    <p>Automation is {data.enabled ? 'enabled' : 'off'}. {data.aiConfigured ? 'AI provider configured (live response not verified here).' : 'Deterministic replies available.'}</p>
     {!!data.missing.length && <ul>{data.missing.map(item => <li key={item}>{item}</li>)}</ul>}
-    {owner && <button disabled={!data.enabled && !data.ready} onClick={() => void write('automation', { enabled: !data.enabled })}>{data.enabled ? 'Disable automation' : 'Enable automation'}</button>}
   </section>}</Read>
     {operator && <form className="sales-card sales-form" onSubmit={event => {
-      event.preventDefault(); setError(''); setPreview(undefined); setTesting(true)
-      void api.post<SalesDecision>('preview', { text, mediaId: media }).then(setPreview, cause => setError(String(cause.message))).finally(() => setTesting(false))
+      event.preventDefault(); setError(''); setPreview(undefined); setUsage(null); setTesting(true)
+      const request = useAI && owner
+        ? api.post<{decision:SalesDecision;calls:number;tokens:number}>('preview/ai', {text,mediaId:media,confirmed:true}).then(data => {setUsage(data);setPreview(data.decision)})
+        : api.post<SalesDecision>('preview', {text,mediaId:media}).then(setPreview)
+      void request.catch(cause => setError(String(cause.message))).finally(() => setTesting(false))
     }}>
-      <h2>Preview a reply</h2><label>Test inquiry<input required value={text} onChange={event => setText(event.target.value)} placeholder="Price?" /></label>
+      <h2>Preview a grounded reply</h2><p>Read-only test. No Instagram message is sent. The standard preview uses verified facts without a paid model call.</p><label>Test inquiry<input required value={text} onChange={event => setText(event.target.value)} placeholder="Price?" /></label>
       <label>Instagram media ID<input inputMode="numeric" value={media} onChange={event => setMedia(event.target.value)} /></label>
+      {owner && result.data?.aiConfigured && <label className="sales-check"><input type="checkbox" checked={useAI} disabled={testing} onChange={event => setUseAI(event.target.checked)} /> Test the configured AI provider with this sample and relevant catalog facts (one attempted model call per hour; may incur API usage).</label>}
       <button disabled={testing} type="submit">{testing ? 'Checking…' : 'Preview reply'}</button>
       {error && <p role="alert">{error}</p>}{preview && <p role="status">{preview.reply_text || label(preview.reason_code)}</p>}
+      {usage && <p role="status">{usage.calls ? `Model request attempted · ${usage.tokens} reported tokens` : 'No model call was needed for this question.'}</p>}
     </form>}
   </>
 }
