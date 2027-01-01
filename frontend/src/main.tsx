@@ -7,6 +7,7 @@ import './styles.css'
 import './dashboard-home.css'
 import './stats-screen.css'
 import './settings-screen.css'
+import './mobile-workspace.css'
 
 const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)
 const clerkPublishableKey = getClerkPublishableKey(

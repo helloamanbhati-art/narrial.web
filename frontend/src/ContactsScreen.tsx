@@ -160,7 +160,7 @@ export function ContactsScreen({ items, media, error, canExport, onRetry, loadPi
         : <section className="contacts-table" aria-label="Contacts">
         <div className="contacts-table-head">
           <span><input type="checkbox" aria-label="Select all visible contacts" checked={allVisibleSelected}
-            onChange={event => selectContacts(visibleContacts, event.target.checked)} /></span>
+            onChange={event => selectContacts(visibleContacts, event.target.checked)} /><span className="contact-mobile-label">Select all</span></span>
           <span>Contact</span>
           <span>Came from</span>
           <button type="button" onClick={() => setOldestFirst(value => !value)} aria-label={oldestFirst ? 'Show newest first' : 'Show oldest first'}>
@@ -177,8 +177,8 @@ export function ContactsScreen({ items, media, error, canExport, onRetry, loadPi
           <ContactSource contact={contact} />
           <div className="contact-last"><strong title={new Date(contact.lastSeenAt).toLocaleString()}>{lastInteraction(contact.lastSeenAt)}</strong>
             <small>Joined {calendar.format(new Date(contact.firstSeenAt))}</small></div>
-          <span className="contact-muted" title={contact.automationName ?? undefined}>{contact.automationName || '—'}</span>
-          <span className="contact-muted" title={contact.instagramId}>{contact.instagramId}</span>
+          <span className="contact-muted" data-mobile-label="Automation" title={contact.automationName ?? undefined}>{contact.automationName || '—'}</span>
+          <span className="contact-muted" data-mobile-label="Instagram ID" title={contact.instagramId}>{contact.instagramId}</span>
           <div className="contact-engagement">
             <span title="Comments"><MessageCircle /><span className="sr-only">Comments </span>{contact.comments}</span>
             <span title="Direct messages"><Mail /><span className="sr-only">Direct messages </span>{contact.directMessages}</span>

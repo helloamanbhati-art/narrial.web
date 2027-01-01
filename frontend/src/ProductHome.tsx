@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, BookOpen, Bot, Check, ChevronDown, CircleHelp, ContactRound, Download, Gift, Home, Plus, Settings, Sparkles, Zap } from 'lucide-react'
+import { BarChart3, BookOpen, Bot, Check, ChevronDown, CircleHelp, ContactRound, Download, Gift, Home, Menu, Plus, Settings, Sparkles, Zap } from 'lucide-react'
 import { bootstrapWorkspace, disconnectInstagramConnection, getCurrentWorkspace, getInstagramConnection, startInstagramConnection, type InstagramConnection, type Workspace } from './instagram-connection'
 import { InstagramConnectionCard, type ConnectionState } from './InstagramConnectionCard'
 import { DashboardHome, type DashboardSummary, type MetricRange } from './DashboardHome'
@@ -116,6 +116,24 @@ export function WorkspaceRail({ connection, expanded, onToggle }: {
   </aside>
 }
 
+export function MobileNavigation({ page, expanded, onNavigate, onToggle }: {
+  page: WorkspacePage; expanded: boolean; onNavigate: (page: WorkspacePage) => void; onToggle: () => void
+}) {
+  const items = [[Home, 'Home', 'home'], [Zap, 'Automations', 'automations'],
+    [ContactRound, 'Contacts', 'inbox'], [BarChart3, 'Stats', 'stats']] as const
+  const activePage = ['story-editor', 'automation-editor', 'chat-editor'].includes(page) ? 'automations' : page
+  return <nav className="dash-mobile-nav" aria-label="Mobile workspace navigation">
+    {items.map(([Icon, label, target]) => <button key={target} type="button"
+      aria-current={activePage === target ? 'page' : undefined} onClick={() => onNavigate(target)}>
+      <Icon aria-hidden="true" /><span>{label}</span>
+    </button>)}
+    <button type="button" aria-controls="workspace-sidebar" aria-expanded={expanded}
+      aria-label={expanded ? 'Close menu' : 'Open menu'} onClick={onToggle}>
+      <Menu aria-hidden="true" /><span>Menu</span>
+    </button>
+  </nav>
+}
+
 type QueueResult = { data?: QueueSummary; error: string }
 
 function QueueState({ data: summary, error }: QueueResult) {
@@ -161,6 +179,7 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   const [range, setRange] = useState<MetricRange>('7d')
   const [sidebarWidth, setSidebarWidth] = useState(defaultWidth)
   const collapsed = sidebarWidth === 0
+  const toggleNavigation = () => setSidebarWidth(collapsed ? defaultWidth() || 240 : 0)
   const resize = useCallback((size: number) => {
     setSidebarWidth(previous => {
       if (size <= 0 || (previous === minSidebar && size < minSidebar)) return 0
@@ -291,7 +310,9 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
 
   return <div className={`dash-workspace${workspace ? ' dash-workspace--sales' : ''}${page === 'story-editor' ? ' dash-workspace--story-editor' : ''}${page === 'chat-editor' ? ' dash-workspace--chat-editor' : ''}`} aria-label="Narrial workspace" style={{ '--sidebar-width': sidebarWidth + 'px' } as CSSProperties}>
     <WorkspaceRail connection={connection} expanded={!collapsed}
-      onToggle={() => setSidebarWidth(collapsed ? defaultWidth() || 240 : 0)} />
+      onToggle={toggleNavigation} />
+    <MobileNavigation page={page} expanded={!collapsed} onNavigate={navigate} onToggle={toggleNavigation} />
+    {!collapsed && <button type="button" className="dash-mobile-scrim" aria-label="Dismiss navigation" onClick={() => setSidebarWidth(0)} />}
     <Sidebar collapsed={collapsed} page={page === 'story-editor' || page === 'automation-editor' || page === 'chat-editor' ? 'automations' : page} profile={profile} connection={connection} workspace={workspace} queue={showMetrics ? dashboard : queue} checking={connectionState === 'loading'} onPageChange={navigate} />
     <SidebarEdge width={sidebarWidth} resize={resize} />
     <main className="dash-main">
