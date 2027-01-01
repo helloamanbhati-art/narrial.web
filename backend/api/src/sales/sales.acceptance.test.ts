@@ -233,6 +233,10 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   const portrait = 'https://scontent.cdninstagram.com/customer.jpg'
   const getContactPicture = vi.fn().mockResolvedValue(portrait)
   const routes = createSalesRoutes({ ...delivery, wake, counts: (_workspace, _range, load) => load(), authorizer, identityResolver, connections, aiConfigured: true,
+    websiteReader: vi.fn(async url => url.pathname === '/robots.txt' ? { status: 404, body: '', contentType: 'text/plain' } : {
+      status: 200, contentType: 'text/html', body: `<script type="application/ld+json">${JSON.stringify({ '@type': 'Product',
+        name: 'Other store checked shirt', url: 'https://other.example.com/products/shirt', offers: { '@type': 'Offer', price: 1150, priceCurrency: 'INR' } })}</script>`,
+    }),
     meta: { getContactPicture, prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: vi.fn(), getMediaCover: vi.fn().mockResolvedValue({ id: media, mediaType: 'REEL', previewUrl: 'https://scontent.cdninstagram.com/cover.jpg' }), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
       mediaType: 'VIDEO', permalink: 'https://www.instagram.com/reel/example/', publishedAt: commentTime }] }) } })
   const server = createApiServer({ identityResolver, instagramAuthorization: { authorize: vi.fn() },
@@ -268,6 +272,18 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     const row = await json<CatalogProduct>(await api('catalog', product))
     await json(await api('catalog', { ...product, price: 17, url: 'https://other.example.com/product' }, other, 'other'))
     expect((await api('catalog', undefined, other)).status).toBe(404)
+    const scan = { url: 'https://other.example.com/products/shirt', authorized: true }
+    expect((await api('catalog/website-preview', scan, other)).status).toBe(404)
+    const websitePreview = await json<{ products: CatalogProduct[] }>(await api('catalog/website-preview', scan, other, 'other'))
+    expect(websitePreview.products[0]).toMatchObject({ name: 'Other store checked shirt', price: 1150, availability: 'unknown' })
+    const beforeImport = await json<CatalogProduct[]>(await api('catalog', undefined, other, 'other'))
+    expect(beforeImport).toHaveLength(1)
+    expect(await json(await api('catalog/import', websitePreview.products.map(item => ({ ...item, verified: false })), other, 'other'))).toEqual({ imported: 1 })
+    const imported = (await json<CatalogProduct[]>(await api('catalog', undefined, other, 'other'))).find(item => item.name === 'Other store checked shirt')
+    expect(imported).toMatchObject({ verified_at: null, availability: 'unknown' })
+    expect(decide({ ...input, mapped: [imported!.id], catalog: [imported!] })).toMatchObject({ action: 'handoff', reply_text: '' })
+    expect(await json<CatalogProduct[]>(await api('catalog'))).toHaveLength(1)
+    expect((await api('catalog/website-preview', scan, other, 'other')).status).toBe(429)
     expect(await json(await api(`media?kind=cover&id=${media}`))).toEqual({ id: media, mediaType: 'REEL', previewUrl: 'https://scontent.cdninstagram.com/cover.jpg' })
     expect((await api('media?kind=cover&id=invalid')).status).toBe(422)
     expect((await api(`media?kind=cover&id=${media}`, undefined, other)).status).toBe(404)

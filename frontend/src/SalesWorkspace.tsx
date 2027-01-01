@@ -18,6 +18,8 @@ const ChatAutomationEditor = lazy(async () => ({ default: (await import('./ChatA
 const loadingEditor = <p role="status">Loading editor...</p>
 
 type Readiness = { ready: boolean; enabled: boolean; missing: string[]; aiConfigured: boolean }
+type WebsitePreview = { website: string; observedAt: string; products: CatalogInput[]; warnings: string[] }
+
 type SalesPage = 'catalog' | 'inbox' | 'automations' | 'automation-editor' | 'story-editor' | 'chat-editor'
 type MerchantKnowledge = { business: BusinessSettings; policies: { kind: PolicyKind; text: string }[] }
 type Media = { id: string; caption: string | null; permalink: string | null; products: string[] }
@@ -112,7 +114,7 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
       <button type="button" onClick={() => reload(value => value + 1)}>Refresh</button></div>
     {message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
     <fieldset disabled={busy} className="sales-controls">
-      {page === 'catalog' && <Catalog api={api} revision={revision} write={write} owner={owner} />}
+      {page === 'catalog' && <Catalog key={workspace.id} api={api} revision={revision} write={write} owner={owner} />}
     </fieldset>
   </section>
 }
@@ -229,6 +231,53 @@ function ProductForm({ initial, onSave, onCancel }: {
   </form>
 }
 
+function WebsiteImport({ api, write }: { api: SalesApi; write: Write }) {
+  const [url, setUrl] = useState('')
+  const [authorized, setAuthorized] = useState(false)
+  const [preview, setPreview] = useState<WebsitePreview | null>(null)
+  const [selected, setSelected] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  return <section className="sales-card sales-form" aria-label="Connect website">
+    <h2>Import products from your website</h2>
+    <p>Paste your store or product page to preview public product information. Live stock and variants require a verified source.</p>
+    <form className="sales-form" onSubmit={event => {
+      event.preventDefault()
+      if (busy || !authorized) return
+      setBusy(true); setError(''); setSuccess(''); setPreview(null); setSelected([])
+      void api.post<WebsitePreview>('catalog/website-preview', { url: url.trim(), authorized }).then(result => {
+        setPreview(result); setSelected(result.products.map(item => item.sku))
+      }).catch(cause => setError(cause instanceof Error ? cause.message : 'Could not preview this website.')).finally(() => setBusy(false))
+    }}>
+      <label>Website URL<input type="url" required value={url} placeholder="https://yourstore.com" disabled={busy}
+        onChange={event => { setUrl(event.target.value); setPreview(null); setSelected([]); setSuccess(''); setError('') }} /></label>
+      <label className="sales-check"><input type="checkbox" checked={authorized} disabled={busy}
+        onChange={event => { setAuthorized(event.target.checked); if (!event.target.checked) { setPreview(null); setSelected([]) } }} /> I own or am authorized to import this store’s public product information.</label>
+      <button type="submit" disabled={busy || !authorized || !url.trim()}>{busy ? 'Checking website…' : 'Preview products'}</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {success && <p role="status">{success}</p>}
+    {preview && <div className="sales-form">
+      <p>{preview.products.length} products found on {preview.website} · {formatDate(preview.observedAt)}</p>
+      {preview.warnings.map(warning => <p key={warning}>{warning}</p>)}
+      {preview.products.map(item => <label className="sales-check" key={item.sku}>
+        <input type="checkbox" disabled={busy} checked={selected.includes(item.sku)} onChange={event => setSelected(current =>
+          event.target.checked ? [...current, item.sku] : current.filter(sku => sku !== item.sku))} />
+        {item.name} · {item.price === null ? 'Price unknown' : `${item.currency} ${item.price}`} · Stock unverified
+      </label>)}
+      {preview.products.length > 0 && <button type="button" disabled={busy || !selected.length} onClick={() => {
+        setBusy(true); setError(''); setSuccess('')
+        const records = preview.products.filter(item => selected.includes(item.sku)).map(item => ({ ...item, verified: false }))
+        void write('catalog/import', records).then(ok => { if (ok) {
+          setSuccess(`${records.length} products imported as unverified. Open each product to confirm its facts before allowing AI replies.`)
+          setPreview(null); setSelected([])
+        } }).finally(() => setBusy(false))
+      }}>Import {selected.length} selected products for review</button>}
+    </div>}
+  </section>
+}
+
 function Catalog({ api, revision, write, owner }: { api: SalesApi; revision: number; write: Write; owner: boolean }) {
   const [search, setSearch] = useState('')
   const [archived, showArchived] = useState(false)
@@ -256,6 +305,7 @@ function Catalog({ api, revision, write, owner }: { api: SalesApi; revision: num
       </article>)}
       <Pagination offset={offset} count={items.length} setOffset={setOffset} />
     </>}</Read>
+    {owner && <WebsiteImport api={api} write={write} />}
     {owner && <details className="sales-card"><summary>Import verified product data</summary>
       <form className="sales-form" onSubmit={event => {
         event.preventDefault()

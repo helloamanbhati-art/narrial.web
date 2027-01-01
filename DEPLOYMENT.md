@@ -172,3 +172,9 @@ Select one Instagram professional account per connection. Preview the Meta
 consent flow with a test account before inviting customers.
 
 [Meta's Unified Login setup guide](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started)
+
+### Website catalog preview (merchant reviewed)
+
+The Catalog & knowledge screen supports importing a public HTTPS store or product page into the existing workspace catalog. The owner confirms authorization, previews structured product information, selects records, and imports them as **unverified**. The scanner checks robots.txt conservatively, pins public IPv4 DNS results, rejects redirects and non-public addresses, fetches at most six additional same-origin product links, and applies request/time/size and workspace limits. It does not read private APIs, bypass login, or claim live inventory. Only structured product data with an explicit currency and a valid same-origin product link is imported; unavailable fields remain unknown. A merchant must confirm price, stock, variants and URLs before they can drive customer replies. Duplicate website product SKUs are rejected by the current catalog import transaction. A canonical product URL or merchant-provided JSON catalog remains a fallback when crawling is blocked or structured data is absent.
+
+This is the public catalog preview path, not an authorized Shopify or WooCommerce integration or automatic sync. A reliable live stock connector requires a registered merchant authorization/data feed, platform-specific credentials, scoped token storage, and reconciliation. Do not enable AI claims of live stock from the snapshot alone. Existing catalog freshness, product evidence, workspace membership and approval gates remain authoritative.

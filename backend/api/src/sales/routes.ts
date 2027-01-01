@@ -7,6 +7,7 @@ import type { InstagramConnectionStore } from '../meta/connection-store.js'
 import { MetaProviderError, type createMetaClient } from '../meta/meta-client.js'
 import { decryptAccessToken } from '../meta/token-encryption.js'
 import { catalog, inputText, knowledge, saveKnowledge, saveProduct } from './catalog.js'
+import { previewWebsiteCatalog, type ReadWebsitePage } from './website-catalog.js'
 import { createContactPictureLookup, instagramContacts } from './contacts.js'
 import { audit, igId, object, problem, transaction, uuid, type Database } from './db.js'
 import { decide } from './decision.js'
@@ -70,8 +71,11 @@ export function createSalesRoutes(options: {
   aiConfigured: boolean
   wake?: QueueSignals
   counts?: CountsCache
+  websiteReader?: ReadWebsitePage
 }) {
   const { db } = options
+  const websiteRequests = new Map<string, number>()
+  let websiteActive = 0
   const contactPicture = createContactPictureLookup(db, options.meta.getContactPicture, options.encryptionKey)
   async function subscribeMessages(workspace: string, account?: string) {
     const connection = await options.connections.get(workspace)
@@ -341,6 +345,19 @@ export function createSalesRoutes(options: {
       }
     }
     if (request.method === 'POST') {
+      if (path === 'catalog/website-preview') {
+        await authorize('KNOWLEDGE_MANAGE')
+        const value = decodeJson(await readBody(request, 4096))
+        const now = Date.now()
+        for (const [id, expires] of websiteRequests) if (expires <= now) websiteRequests.delete(id)
+        if (websiteRequests.has(workspace) || websiteRequests.size >= 200 || websiteActive >= 3) {
+          problem(429, 'WEBSITE_PREVIEW_RATE_LIMIT', 'Wait a moment before scanning another website.')
+        }
+        websiteRequests.set(workspace, now + 30_000)
+        websiteActive++
+        try { return await previewWebsiteCatalog(value, options.websiteReader) }
+        finally { websiteActive-- }
+      }
       if (path === 'comment-automations/publish') return command('AUTOMATION_MANAGE', (client, body, actor) =>
         publishCommentAutomation(client, workspace, actor, body, options))
       const commentState = /^comment-automations\/([^/]+)\/(pause|resume)$/.exec(path)
