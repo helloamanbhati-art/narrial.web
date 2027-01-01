@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Filter, Pause, Pencil, Plus, Search, Trash2, Zap } from 'lucide-react'
 import type { PublishedAutomation } from '../../backend/packages/contracts/src/sales'
 import { automationStatus as statusLabels } from './DashboardHome'
 import { AutomationSelectionModal, type AutomationOptionId } from './AutomationSelectionModal'
+import { AutomationCover, type MediaCover } from './AutomationCover'
 
 type AutomationStatus = PublishedAutomation['status']
 
@@ -87,8 +88,10 @@ function DeleteAutomationDialog({ item, onClose, onConfirm }: {
   </dialog>
 }
 
-export function AutomationsScreen({ items = [], loading = false, error = '', onRetry, onToggle, onEdit, onDelete, onCreateAutomation, saving = false, saveError, publishedName, onDismissPublished }: {
+export function AutomationsScreen({ items = [], media, storyDraft, loading = false, error = '', onRetry, onToggle, onEdit, onDelete, onCreateAutomation, saving = false, saveError, publishedName, onDismissPublished }: {
   items?: PublishedAutomation[]
+  media?: MediaCover[]
+  storyDraft?: ReactNode
   loading?: boolean
   error?: string
   onRetry?: () => void
@@ -149,7 +152,7 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
         {loading && <div className="automation-loading" role="status" aria-label="Loading automations"><i /><i /></div>}
         {!loading && !error && visibleItems.map(item => <article className="automation-row" key={item.id}>
           <div className="automation-identity">
-            <span className="automation-avatar"><img src="/instagram-logo.png" alt="" /></span>
+            <AutomationCover item={item} media={media} />
             <span><strong>{item.name}</strong><small title={triggerDescription(item)}>{triggerDescription(item)}{item.type === 'COMMENT_TO_DM' && ` · ${item.replies.toLocaleString()} ${item.replies === 1 ? 'reply' : 'replies'} sent`}</small>
               {item.status === 'live' && item.commentDelivery && <small className="comment-delivery">{deliveryLabels[item.commentDelivery]}</small>}
               {item.status === 'live' && item.chatDelivery && <small className="comment-delivery">
@@ -176,6 +179,7 @@ export function AutomationsScreen({ items = [], loading = false, error = '', onR
           {items.length ? <button type="button" onClick={clearFilters}>Clear filters</button> : onCreateAutomation && <button type="button" onClick={() => onCreateAutomation('comments')}>Set up comment replies</button>}
         </div>}
       </section>
+      {filter === 'all' && !query.trim() && !loading && !error && storyDraft}
     </div>
     {showNewAutomation && <AutomationSelectionModal onClose={closeNewAutomation} onSelect={onCreateAutomation} />}
     {deleteTarget && onDelete && <DeleteAutomationDialog item={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={() => onDelete(deleteTarget)} />}

@@ -4,6 +4,8 @@ import type { InstagramConnection, Workspace } from './instagram-connection'
 import { salesApi, type SalesApi } from './sales-api'
 import { useSalesRead } from './use-sales-read'
 import { AutomationsScreen } from './AutomationsScreen'
+import { useAutomationCovers } from './AutomationCover'
+import { StoryDraftRow } from './StoryDraftRow'
 import { ContactsScreen } from './ContactsScreen'
 import { readPublishPopup } from './publish-popup'
 import type { InstagramMedia } from './AutomationEditor'
@@ -89,7 +91,9 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
     </Suspense>
   }
 
-  if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner}
+  if (page === 'automations') return <AutomationDashboard api={api} revision={revision} write={write} owner={owner} accountId={connection?.state === 'ACTIVE' && !connection.requiresReauthorization ? connection.externalAccountId : null}
+    storyDraft={owner && connection?.state === 'ACTIVE' && !connection.requiresReauthorization &&
+      <StoryDraftRow workspaceId={workspace.id} api={api} accountId={connection.externalAccountId} onEdit={() => onPageChange('story-editor')} />}
     saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} publishedName={publishedName}
     onDismissPublished={() => setPublishedName(null)} onPublished={showPublished}
     onEdit={item => onPageChange(item.type === 'COMMENT_TO_DM' ? 'automation-editor' : 'chat-editor', item.id)}
@@ -145,13 +149,15 @@ function ContactsDashboard({ api, revision, canExport, connected, onRetry }: {
     canExport={canExport} onRetry={onRetry} />
 }
 
-function AutomationDashboard({ api, revision, write, owner, saving, saveError, onRetry, onCreateAutomation, onEdit,
+function AutomationDashboard({ api, revision, write, owner, accountId, storyDraft, saving, saveError, onRetry, onCreateAutomation, onEdit,
   publishedName, onPublished, onDismissPublished }: {
   api: SalesApi; revision: number; write: Write; owner: boolean; saving: boolean; saveError: string; onRetry: () => void
+  accountId: string | null; storyDraft?: ReactNode
   onCreateAutomation: (type: AutomationOptionId) => void; onEdit: (item: PublishedAutomation) => void
   publishedName: string | null; onPublished: (name: string) => void; onDismissPublished: () => void
 }) {
   const { data, error } = useSalesRead<PublishedAutomation[]>(api, 'automations?range=7d', revision, true)
+  const media = useAutomationCovers(api, accountId, data)
   function automationPath(item: PublishedAutomation) {
     const resource = item.type === 'COMMENT_TO_DM' ? 'comment-automations' : 'chat-automations'
     return `${resource}/${encodeURIComponent(item.id)}`
@@ -162,7 +168,7 @@ function AutomationDashboard({ api, revision, write, owner, saving, saveError, o
     if (saved && resume) onPublished(item.name)
   }
 
-  return <AutomationsScreen items={data} loading={!data && !error} error={error} onRetry={onRetry}
+  return <AutomationsScreen items={data} media={media} storyDraft={storyDraft} loading={!data && !error} error={error} onRetry={onRetry}
     saving={saving} saveError={saveError} publishedName={publishedName} onDismissPublished={onDismissPublished}
     onEdit={owner ? onEdit : undefined} onToggle={owner ? toggleAutomation : undefined}
     onDelete={owner ? item => write(`${automationPath(item)}/delete`, { confirmed: true }) : undefined}

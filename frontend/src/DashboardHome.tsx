@@ -2,6 +2,7 @@ import type { PublishedAutomation } from '../../backend/packages/contracts/src/s
 import type { ReactNode } from 'react'
 import { ArrowRight, ChevronRight, Clock3, Link2, Plus, Sparkles } from 'lucide-react'
 import type { Workspace } from './instagram-connection'
+import { AutomationCover, type MediaCover } from './AutomationCover'
 
 export type MetricRange = '24h' | '7d' | '30d' | 'all'
 export function topAutomation(summary?: DashboardSummary) {
@@ -39,8 +40,9 @@ function Metric({ label, value, tone }: { label: string; value: number; tone: st
   return <article className={`is-${tone}`}><small><i />{label}</small><strong>{value.toLocaleString()}</strong></article>
 }
 
-export function DashboardHome({ workspace, summary, range, onRangeChange, onPageChange, onNewAutomation, setup, loading, error, onRetry }: {
+export function DashboardHome({ workspace, summary, media, range, onRangeChange, onPageChange, onNewAutomation, setup, loading, error, onRetry }: {
   workspace: Workspace | null
+  media?: MediaCover[]
   summary?: DashboardSummary
   range: MetricRange
   onRangeChange: (range: MetricRange) => void
@@ -79,7 +81,7 @@ export function DashboardHome({ workspace, summary, range, onRangeChange, onPage
           {latest ? <button className="dash-automation-row" type="button" onClick={() => onPageChange('automations')}>
             <span className="dash-table-labels"><b>Automation</b><b>Hits</b><b>Click rate</b><b>Clicks</b></span>
             <span className="dash-automation-data">
-              <span className="dash-automation-name"><img src="/instagram-logo.png" alt="" /><span><strong>{latest.name}</strong><small>{latest.type === 'COMMENT_TO_DM' ? 'Post & Reel Comments' : 'Incoming Messages'} · {automationStatus[latest.status]}</small></span></span>
+              <span className="dash-automation-name"><AutomationCover item={latest} media={media} /><span><strong>{latest.name}</strong><small>{latest.type === 'COMMENT_TO_DM' ? 'Post & Reel Comments' : 'Incoming Messages'} · {automationStatus[latest.status]}</small></span></span>
               <b data-mobile-label="Hits">{latest.hits.toLocaleString()}</b><span className="dash-click-rate" data-mobile-label="Click rate">{clickRate}</span><b data-mobile-label="Clicks">{latest.clicks.toLocaleString()}</b><ChevronRight />
             </span>
           </button> : <p className="dash-updated">No published automations yet.</p>}

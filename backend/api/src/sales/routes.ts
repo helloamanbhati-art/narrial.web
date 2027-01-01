@@ -64,7 +64,7 @@ export function createSalesRoutes(options: {
   authorizer: WorkspaceAuthorizer
   identityResolver: IdentityResolver
   connections: InstagramConnectionStore
-  meta: Pick<ReturnType<typeof createMetaClient>, 'getContactPicture' | 'getBusinessProfile' | 'getActiveStories' | 'prepareCommentAutomation'>
+  meta: Pick<ReturnType<typeof createMetaClient>, 'getContactPicture' | 'getBusinessProfile' | 'getMediaCover' | 'getActiveStories' | 'prepareCommentAutomation'>
   encryptionKey: Uint8Array
   accounts: ReadonlySet<string>
   aiConfigured: boolean
@@ -175,6 +175,19 @@ export function createSalesRoutes(options: {
         }
         if (!connection.status.grantedScopes.includes('instagram_basic')) {
           problem(403, 'INSTAGRAM_MEDIA_PERMISSION', 'Grant Instagram media access to load posts and Reels.')
+        }
+        if (url.searchParams.get('kind') === 'cover') {
+          const mediaId = url.searchParams.get('id') ?? ''
+          if (!igId.test(mediaId)) problem(422, 'INVALID_MEDIA_ID', 'Select a valid Instagram post or Reel.')
+          try {
+            const cover = await options.meta.getMediaCover(connection.status.externalAccountId, mediaId,
+              decryptAccessToken(connection.encryptedToken, options.encryptionKey))
+            if (!cover) problem(404, 'MEDIA_UNAVAILABLE', 'The selected media is unavailable.')
+            return cover
+          } catch (error) {
+            if (!(error instanceof MetaProviderError)) throw error
+            problem(502, 'INSTAGRAM_MEDIA_UNAVAILABLE', 'Instagram could not load the selected post or Reel.')
+          }
         }
         let remote: Awaited<ReturnType<typeof options.meta.getBusinessProfile>>
         try {

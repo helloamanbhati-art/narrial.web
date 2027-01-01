@@ -4,6 +4,7 @@ import { BarChart3, BookOpen, Bot, Check, ChevronDown, CircleHelp, ContactRound,
 import { bootstrapWorkspace, disconnectInstagramConnection, getCurrentWorkspace, getInstagramConnection, startInstagramConnection, type InstagramConnection, type Workspace } from './instagram-connection'
 import { InstagramConnectionCard, type ConnectionState } from './InstagramConnectionCard'
 import { DashboardHome, type DashboardSummary, type MetricRange } from './DashboardHome'
+import { useAutomationCovers } from './AutomationCover'
 import { useSalesRead } from './use-sales-read'
 import { clearInstagramConnectionIntent, hasInstagramConnectionIntent } from './connection-intent'
 import { SalesWorkspace } from './SalesWorkspace'
@@ -212,6 +213,7 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   const showMetrics = page === 'home' || page === 'stats'
   const dashboard = useSalesRead<DashboardSummary & QueueSummary>(api,
     showMetrics ? `summary?range=${range}&include=automations` : null, revision, true)
+  const latestMedia = useAutomationCovers(api, connection?.state === 'ACTIVE' && !connection.requiresReauthorization ? connection.externalAccountId : null, page === 'home' ? dashboard.data?.automations.slice(0, 1) : undefined)
   const queue = useSalesRead<QueueSummary>(api, showMetrics ? null : 'queue', 0, true)
   const [error, setError] = useState<string | null>(initialError)
   const resumedInstagramIntent = useRef(false)
@@ -319,7 +321,7 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
       {page === 'settings' ? <SettingsScreen account={account} workspace={workspace} connection={connection}
         connectionState={connectionState} connectionError={error} onConnect={connectInstagram} onDisconnect={disconnectInstagram} />
         : page === 'home' ? <section className="sales-panel sales-panel--home" aria-label="Workspace overview">
-          <DashboardHome {...metrics} workspace={workspace} setup={setup} onPageChange={navigate} onNewAutomation={openNewAutomation} />
+          <DashboardHome {...metrics} workspace={workspace} media={latestMedia} setup={setup} onPageChange={navigate} onNewAutomation={openNewAutomation} />
         </section>
         : page === 'stats' ? <StatsScreen {...metrics} />
         : workspace ? <SalesWorkspace key={workspace.id} page={page}

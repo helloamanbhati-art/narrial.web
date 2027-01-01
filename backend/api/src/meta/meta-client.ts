@@ -174,7 +174,7 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
       if (!/^\d{1,30}$/.test(accountId)) throw new MetaProviderError({ stage: 'business_profile' })
 
       const url = new URL(accountId, config.graphEndpoint)
-      url.searchParams.set('fields', 'username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count,media.limit(25){id,caption,media_type,media_url,thumbnail_url,permalink,timestamp}')
+      url.searchParams.set('fields', 'username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count,media.limit(25){id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp}')
       const profile = await requestJson(fetcher, url, {
         headers: { Authorization: `Bearer ${accessToken}` },
       }, 'business_profile')
@@ -196,6 +196,18 @@ export function createMetaClient(config: MetaConfig, fetcher: typeof fetch = fet
         recentMedia,
         analyzedAt: new Date().toISOString(),
       }
+    },
+    async getMediaCover(accountId: string, mediaId: string, accessToken: string) {
+      if (!/^\d{1,30}$/.test(accountId) || !/^\d{1,30}$/.test(mediaId)) return null
+      const url = new URL(mediaId, config.graphEndpoint)
+      url.searchParams.set('fields', 'id,owner,media_product_type,media_type,media_url,thumbnail_url')
+      const media = await requestJson(fetcher, url, { headers: { Authorization: `Bearer ${accessToken}` } }, 'comment_media', 5000)
+      if (media.id !== mediaId || !isRecord(media.owner) || media.owner.id !== accountId ||
+          !['FEED', 'REELS'].includes(String(media.media_product_type))) return null
+      const [parsed] = parseRecentMedia(media)
+      if (!parsed) return null
+      return { id: parsed.id, mediaType: media.media_product_type === 'REELS' ? 'REEL' : parsed.mediaType,
+        previewUrl: /video|reel/i.test(parsed.mediaType) ? profilePictureUrl(media.thumbnail_url) : parsed.previewUrl }
     },
     async getActiveStories(accountId: string, accessToken: string, after?: string) {
       if (!/^\d{1,30}$/.test(accountId)) throw new MetaProviderError({ stage: 'stories' })
@@ -366,14 +378,14 @@ export type SalesSendResult =
 function parseRecentMedia(value: unknown): InstagramBusinessProfile['recentMedia'][number][] {
   if (!isRecord(value)) return []
   const id = boundedString(value.id, 255)
-  const mediaType = boundedString(value.media_type, 64)
+  const mediaType = value.media_product_type === 'REELS' ? 'REEL' : boundedString(value.media_type, 64)
   if (!id || !mediaType) return []
   return [{
     id,
     caption: boundedString(value.caption, 2_200),
     mediaType,
     previewUrl: profilePictureUrl(mediaType === 'VIDEO' || mediaType === 'REEL'
-      ? value.thumbnail_url ?? value.media_url
+      ? value.thumbnail_url
       : value.media_url),
     permalink: safeInstagramUrl(value.permalink),
     publishedAt: safeIsoDate(value.timestamp),

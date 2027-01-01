@@ -233,7 +233,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   const portrait = 'https://scontent.cdninstagram.com/customer.jpg'
   const getContactPicture = vi.fn().mockResolvedValue(portrait)
   const routes = createSalesRoutes({ ...delivery, wake, counts: (_workspace, _range, load) => load(), authorizer, identityResolver, connections, aiConfigured: true,
-    meta: { getContactPicture, prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: vi.fn(), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
+    meta: { getContactPicture, prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: vi.fn(), getMediaCover: vi.fn().mockResolvedValue({ id: media, mediaType: 'REEL', previewUrl: 'https://scontent.cdninstagram.com/cover.jpg' }), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
       mediaType: 'VIDEO', permalink: 'https://www.instagram.com/reel/example/', publishedAt: commentTime }] }) } })
   const server = createApiServer({ identityResolver, instagramAuthorization: { authorize: vi.fn() },
     sales: routes, salesLinks: db, instagramWebhook: { db, config, wake } })
@@ -268,6 +268,9 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     const row = await json<CatalogProduct>(await api('catalog', product))
     await json(await api('catalog', { ...product, price: 17, url: 'https://other.example.com/product' }, other, 'other'))
     expect((await api('catalog', undefined, other)).status).toBe(404)
+    expect(await json(await api(`media?kind=cover&id=${media}`))).toEqual({ id: media, mediaType: 'REEL', previewUrl: 'https://scontent.cdninstagram.com/cover.jpg' })
+    expect((await api('media?kind=cover&id=invalid')).status).toBe(422)
+    expect((await api(`media?kind=cover&id=${media}`, undefined, other)).status).toBe(404)
     await json(await api('media/mapping', { mediaId: media, productIds: [row.id] }))
     await json(await api('knowledge', { business: { ...defaultBusiness, approvalRequired: false }, policies: { shipping: 'Standard shipping is ₹80.' } }))
     expect((await api('automation', { enabled: true })).status).toBe(409)
