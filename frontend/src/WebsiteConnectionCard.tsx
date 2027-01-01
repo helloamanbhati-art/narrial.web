@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { ArrowRight, Globe, Link, Trash2 } from 'lucide-react'
+import { ArrowRight, Link, Trash2 } from 'lucide-react'
 
 export function normalizeWebsite(value: string) {
   const address = value.trim()
@@ -27,7 +27,7 @@ export function WebsiteConnectionCard({ workspaceId }: { workspaceId: string }) 
   const [saved, setSaved] = useState(!!address)
   const [error, setError] = useState('')
   const input = useRef<HTMLInputElement>(null)
-  const hintId = useId()
+  const errorId = useId()
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -56,27 +56,18 @@ export function WebsiteConnectionCard({ workspaceId }: { workspaceId: string }) 
   }
 
   return <form className="dash-website" aria-label="Connect your website" onSubmit={submit} noValidate>
-    <header>
-      <span><Globe aria-hidden="true" /></span>
-      <div>
-        <h2>{saved ? 'Website draft' : 'Connect your website'}</h2>
-        <p>{saved ? 'Saved in this tab only.' : 'Import products to give customers accurate answers.'}</p>
-      </div>
-    </header>
     <div className="dash-website-controls">
       <label>
         <Link aria-hidden="true" />
         <input ref={input} type="url" aria-label="Website URL" placeholder="https://yourstore.com"
           value={address} readOnly={saved} required={!saved} autoComplete="url" spellCheck={false}
-          aria-describedby={hintId} aria-invalid={!!error}
+          aria-describedby={error ? errorId : undefined} aria-invalid={!!error}
           onChange={event => { setAddress(event.target.value); setError('') }} />
       </label>
       {saved
         ? <button key="remove" type="button" className="is-draft" onClick={() => saveDraft('')}>Remove draft <Trash2 aria-hidden="true" /></button>
         : <button key="connect" type="submit" className="dash-primary">Connect website <ArrowRight aria-hidden="true" /></button>}
     </div>
-    <p id={hintId} role={error ? 'alert' : 'status'}>
-      {error || (saved ? 'No website connected or products imported.' : 'Review imported products before AI uses them.')}
-    </p>
+    {error && <p id={errorId} role="alert">{error}</p>}
   </form>
 }

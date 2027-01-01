@@ -133,28 +133,8 @@
 .dash-onboarding small { color: var(--d-muted); font-size: 10px; }
 .dash-onboarding > svg { width: 14px; height: 14px; }
 
-.dash-website {
-  margin-top: 12px;
-  padding: 9px 16px 10px;
-  border: 1px solid color-mix(in srgb, var(--d-accent) 55%, var(--d-border));
-  border-radius: 12px;
-  background: var(--d-card);
-}
-.dash-website header { display: flex; align-items: center; gap: 16px; }
-.dash-website header > span {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 42px;
-  height: 42px;
-  border-radius: 9px;
-  background: var(--d-accent-bg);
-  color: var(--d-accent);
-}
-.dash-website header svg { width: 21px; height: 21px; }
-.dash-website h2 { margin: 0; font-size: 16px; }
-.dash-website p { margin: 0; color: var(--d-muted); font-size: 13px; }
-.dash-website-controls { display: grid; grid-template-columns: minmax(0, 1fr) 178px; gap: 10px; margin-top: 10px; }
+.dash-website { margin-top: 12px; }
+.dash-website-controls { display: grid; grid-template-columns: minmax(0, 1fr) 178px; gap: 10px; }
 .dash-website-controls label { position: relative; display: flex; align-items: center; }
 .dash-website-controls label svg { position: absolute; left: 14px; width: 17px; height: 17px; pointer-events: none; }
 .dash-website-controls input {
@@ -183,8 +163,7 @@
 }
 .dash-website-controls button:hover { filter: brightness(1.15); }
 .dash-website-controls .is-draft svg { width: 16px; height: 16px; }
-.dash-website > p { margin-top: 5px; font-size: 11px; }
-.dash-website > [role=alert] { color: var(--d-error); }
+.dash-website > [role=alert] { margin: 5px 0 0; color: var(--d-error); font-size: 11px; }
 
 .dash-insights { margin-top: 12px; gap: 10px; }
 .dash-insights article { height: 115px; padding: 13px 15px; border-color: var(--d-border); border-radius: 16px; background: var(--d-card); color: var(--d-text); }
@@ -276,12 +255,10 @@
 }
 
 @media (max-width: 600px) {
-  .dash-website { padding: 14px; }
-  .dash-website header { gap: 12px; align-items: flex-start; }
-  .dash-website-controls { grid-template-columns: minmax(0, 1fr); margin-top: 14px; }
+  .dash-website-controls { grid-template-columns: minmax(0, 1fr); }
   .dash-website-controls input, .dash-website-controls button:is(.dash-primary, .is-draft) { height: 44px; font-size: 14px; }
   .dash-website-controls input { font-size: 16px; }
-  .dash-website > p { margin-top: 8px; font-size: 12px; }
+  .dash-website > [role=alert] { margin-top: 8px; font-size: 12px; }
   .dash-content { width: calc(100% - 20px); padding-top: 14px; }
   .dash-welcome p, .dash-welcome h1 { font-size: 20px; }
   .dash-ranges { max-width: 100%; overflow-x: auto; }
