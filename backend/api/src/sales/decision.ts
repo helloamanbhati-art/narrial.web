@@ -32,7 +32,9 @@ export function understand(input: SalesInput): Understanding {
   const variants = input.catalog.flatMap(product => product.variants)
   const explicit = text.match(sizePattern)
   const shortSize = text.match(/^(?:(?:what about|and|in|actually|no|aur)\s+)?(\d{1,3}(?:\.\d+)?|xxxl|xxl|xl|xxs|xs|s|m|l)(?:\s+(?:please|pls|plz|wala|hai))?[?!.]*$/i)?.[1]
-  const size = explicit?.[1] ?? explicit?.[2] ?? explicit?.[3] ?? (shortSize && (input.previous || input.mapped.length || input.lastReply?.reason_code === 'VARIANT_CLARIFICATION') ? shortSize : '')
+  const namedSize = text.match(/\b(?:size\s+|wear\s+|in\s+)(extra small|extra large|small|medium|large)\b|\b(extra small|extra large|small|medium|large)\s+size\b/i)
+  const sizeAliases: Record<string,string> = { 'extra small':'xs',small:'s',medium:'m',large:'l','extra large':'xl' }
+  const size = explicit?.[1] ?? explicit?.[2] ?? explicit?.[3] ?? sizeAliases[namedSize?.[1] ?? namedSize?.[2] ?? ''] ?? (shortSize && (input.previous || input.mapped.length || input.lastReply?.reason_code === 'VARIANT_CLARIFICATION') ? shortSize : '')
   const color = Object.entries(colors).find(([, names]) => names.some(name => words.includes(name)))?.[0] ??
     variants.find(variant => variant.color && words.includes(lower(variant.color)))?.color ?? ''
   const shade = variants.find(variant => variant.shade && words.includes(lower(variant.shade)))?.shade ?? ''
@@ -93,8 +95,9 @@ const money = (amount: number, currency: string) =>
   new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en', {
     style: 'currency', currency, minimumFractionDigits: 0,
   }).format(amount)
+const canonicalSize = (value: string) => ({ 'extra small':'xs',small:'s',medium:'m',large:'l','extra large':'xl' } as Record<string,string>)[lower(value)] ?? lower(value)
 const matchesVariant = (variant: Variant, query: SalesDecision['variant']) =>
-  (!query?.size || eq(variant.size, query.size)) && (!query?.color || eq(variant.color, query.color)) &&
+  (!query?.size || canonicalSize(variant.size) === canonicalSize(query.size)) && (!query?.color || eq(variant.color, query.color)) &&
   (!query?.shade || eq(variant.shade, query.shade))
 
 export function decide(input: SalesInput, understanding = understand(input), now = Date.now()): SalesDecision {
@@ -154,6 +157,35 @@ export function decide(input: SalesInput, understanding = understand(input), now
   }
   if (input.directMessage && /^(?:hi+|hey+|hello+|namaste|नमस्ते|हेलो)[\s!.,👋🙏]*$/iu.test(input.text)) {
     return result('reply', say('Hi! What are you looking for today?', 'Hi! Aap kya dekhna chahenge?', 'नमस्ते! आप क्या देखना चाहेंगे?'), 'GREETING')
+  }
+  // A shopper may search for a category instead of referencing a particular
+  // Reel. Offer only catalog items matching the actual words, never an
+  // arbitrary item merely because it is in the same category.
+  if (input.directMessage && !mapped.length && !chosen && (!last || last.reason_code === 'GREETING' || (last.reason_code === 'PRODUCT_CLARIFICATION' && !last.product_ids.length)) && ['unrelated','variant','buying_interest','availability'].includes(intent)
+      && (/\b(looking for|show me|do you have|want|need|searching for)\b/i.test(input.text) || (last?.reason_code === 'GREETING' && named.length <= 5))) {
+    const normalize = (word: string) => word === 'checked' || word === 'checks' ? 'check' : word.length > 4 && word.endsWith('s') ? word.slice(0,-1) : word
+    const ignored = new Set(terms("i am im m i'm looking for show me do you have want need searching please some any a an the to in of with your shop store products product item items size sizes color colour medium small large extra wear available stock is are these those and or can could would like").map(normalize))
+    const queryWords = [...new Set(terms(input.text).map(normalize).filter(word => word.length > 2 && !ignored.has(word)))]
+    const matched = queryWords.length ? input.catalog.filter(product => {
+      const title = terms(product.name + ' ' + product.category).map(normalize)
+      const details = new Set(terms([product.name,product.category,product.description,...Object.values(product.attributes), ...product.variants.flatMap(v => [v.color,v.shade])].join(' ')).map(normalize))
+      return queryWords.some(word => title.includes(word)) && queryWords.every(word => details.has(word))
+    }) : []
+    const options = matched.filter(product => fresh(product, now)).flatMap(product => {
+      const variant = variantRequested ? product.variants.find(v => matchesVariant(v, query) && v.availability === 'in_stock') : undefined
+      const price = variant?.price ?? product.price
+      return (variantRequested ? variant : product.availability === 'in_stock') && price !== null
+        ? [{ product, price, url: variant?.url ?? product.url }] : []
+    }).slice(0,3)
+    if (options.length) {
+      intent = 'recommendation'
+      return { ...result('recommend', [say('Here are some options:', 'Yeh kuch options hain:', 'ये कुछ विकल्प हैं:'),
+        ...options.map(({product,price,url}) => `${product.name} - ${money(price,product.currency)}\n${url}`)].join('\n'),
+        'VERIFIED_PRODUCT_OPTIONS', options.map(o => o.product)), offered_ids: options.map(o => o.product.id) }
+    }
+    if (matched.length) return result('handoff', '', 'NO_VERIFIED_MATCH')
+    if (queryWords.length) return result('clarify', say('Could you tell me a little more about what you’re looking for?',
+      'Aap thoda aur detail bata sakte hain?', 'आप थोड़ी और जानकारी बता सकते हैं?'), 'PRODUCT_CLARIFICATION')
   }
   if (intent === 'unrelated') return result('no_reply', '', 'UNSUPPORTED_INTENT')
   const clarification = () => {

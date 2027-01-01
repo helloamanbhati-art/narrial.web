@@ -75,6 +75,25 @@ it('handles stock, ambiguity, stale facts and guessed links safely', () => {
   expect(() => parseProduct({ ...product, url: 'https://127.0.0.1/internal' })).toThrow('public HTTPS')
 })
 
+it('helps a shopper discover matching products after a greeting without inventing stock or links', () => {
+  const navy: CatalogProduct = { ...reef, id:'navy',sku:'NAVY',name:"Men's navy checked shirt",category:'clothing',
+    description:'Cotton',price:899,url:'https://shop.example.com/products/navy',
+    variants:[{sku:'NAVY-M',size:'M',color:'navy',shade:'',price:899,availability:'in_stock',url:null}] }
+  const red: CatalogProduct = { ...navy,id:'red',sku:'RED',name:"Men's red checked shirt",url:'https://shop.example.com/products/red',
+    variants:[{...navy.variants[0],sku:'RED-M',color:'red',availability:'out_of_stock'}] }
+  const unrelated = {...navy,id:'other',sku:'OTHER',name:'Plain shirt',url:'https://shop.example.com/products/plain'}
+  const conversation: SalesInput = {...input,directMessage:true,mapped:[],catalog:[navy,red,unrelated,reef],previous:null,
+    lastReply:{intent:'unrelated',action:'reply',product_ids:[],fact_references:[],reply_text:'Hi!',reason_code:'GREETING'}}
+  const result = decide({...conversation,text:"I'm looking for men's checked shirts in medium"})
+  expect(result).toMatchObject({action:'recommend',product_ids:['navy'],offered_ids:['navy']})
+  expect(result.reply_text).toContain('₹899')
+  expect(result.reply_text).toContain(navy.url)
+  expect(result.reply_text).not.toContain(red.url)
+  expect(result.reply_text).not.toContain(unrelated.url)
+  expect(decide({...conversation,text:"I'm looking for men's waterproof shirts"}).action).toBe('clarify')
+  expect(decide({...conversation,text:"I'm looking for men's checked shirts in medium",catalog:[red]}).action).toBe('handoff')
+})
+
 it('resolves a list choice, then a short size answer, without losing the original price question', async () => {
   const large = { ...reef.variants[0], sku: 'REEF-BLK-9', size: '9', price: 1450, url: 'https://shop.example.com/reef/9' }
   const shop = { ...input, directMessage: true, catalog: [alternative, { ...reef, variants: [...reef.variants, large] }] }
@@ -232,10 +251,16 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   const wake = { DM: { notify: vi.fn() }, COMMENT: { notify: vi.fn() } }
   const portrait = 'https://scontent.cdninstagram.com/customer.jpg'
   const getContactPicture = vi.fn().mockResolvedValue(portrait)
-  const routes = createSalesRoutes({ ...delivery, wake, counts: (_workspace, _range, load) => load(), authorizer, identityResolver, connections, aiConfigured: true,
+  const previewModel = vi.fn(async (context: Parameters<NonNullable<ReturnType<typeof openAiSalesModel>>>[0]) => ({
+    output: context.candidates.find(candidate => candidate.intent === 'unrelated'), tokens: 77, model: 'fixture-preview',
+  }))
+  const routes = createSalesRoutes({ ...delivery, model: previewModel, wake, counts: (_workspace, _range, load) => load(), authorizer, identityResolver, connections, aiConfigured: true,
     websiteReader: vi.fn(async url => url.pathname === '/robots.txt' ? { status: 404, body: '', contentType: 'text/plain' } : {
-      status: 200, contentType: 'text/html', body: `<script type="application/ld+json">${JSON.stringify({ '@type': 'Product',
-        name: 'Other store checked shirt', url: 'https://other.example.com/products/shirt', offers: { '@type': 'Offer', price: 1150, priceCurrency: 'INR' } })}</script>`,
+      status: 200, ...(url.pathname === '/catalog.json' ? { contentType: 'application/json',
+        body: JSON.stringify({ complete: true, updatedAt: new Date().toISOString(), products: [{ ...product,
+          sku: 'FEED-SHIRT-TEST', name: 'Navy checked shirt', url: 'https://shop.example.com/products/shirt', price: 999 }] }) } : {
+        contentType: 'text/html', body: `<script type="application/ld+json">${JSON.stringify({ '@type': 'Product',
+        name: 'Other store checked shirt', url: 'https://other.example.com/products/shirt', offers: { '@type': 'Offer', price: 1150, priceCurrency: 'INR' } })}</script>` }),
     }),
     meta: { getContactPicture, prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: vi.fn(), getMediaCover: vi.fn().mockResolvedValue({ id: media, mediaType: 'REEL', previewUrl: 'https://scontent.cdninstagram.com/cover.jpg' }), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
       mediaType: 'VIDEO', permalink: 'https://www.instagram.com/reel/example/', publishedAt: commentTime }] }) } })
@@ -690,6 +715,23 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
       expect.objectContaining({ id: second.id }), expect.objectContaining({ id: specific.id }),
     ]))
     expect(await list()).toHaveLength(2)
+    // Exercise the new merchant feed and read-only provider test through real HTTP authorization.
+    const feed = { url: 'https://shop.example.com/catalog.json', authorized: true }
+    expect((await api('catalog/feed-sync', feed, workspace, 'other')).status).toBe(404)
+    expect(await json(await api('catalog/feed-sync', feed))).toMatchObject({ imported: 1, updated: 0 })
+    const feedProduct = (await json<CatalogProduct[]>(await api('catalog'))).find(p => p.name === 'Navy checked shirt')
+    expect(feedProduct).toMatchObject({ price: 999, availability: 'in_stock' })
+    expect((await json<CatalogProduct[]>(await api('catalog', undefined, other, 'other'))).some(p => p.id === feedProduct?.id)).toBe(false)
+    expect((await api('catalog/feed-sync', feed)).status).toBe(429)
+    const before = posts.length
+    const feedDraft = await json<SalesDecision>(await api('preview', {text:'Navy checked shirt price?'}))
+    expect(feedDraft.reply_text).toContain('₹999')
+    expect((await api('preview/ai', {text:'A complicated sample inquiry',confirmed:true},workspace,'other')).status).toBe(404)
+    expect((await api('preview/ai', {text:'A complicated sample inquiry'})).status).toBe(422)
+    expect(await json(await api('preview/ai',{text:'Might you help me find a suitable item for my weekend?',confirmed:true}))).toMatchObject({calls:1,tokens:77})
+    expect(previewModel).toHaveBeenCalledTimes(1)
+    expect((await api('preview/ai', {text:'Another inquiry',confirmed:true})).status).toBe(429)
+    expect(posts).toHaveLength(before)
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
     await pg.close()

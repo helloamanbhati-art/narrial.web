@@ -7,10 +7,12 @@ import type { InstagramConnectionStore } from '../meta/connection-store.js'
 import { MetaProviderError, type createMetaClient } from '../meta/meta-client.js'
 import { decryptAccessToken } from '../meta/token-encryption.js'
 import { catalog, inputText, knowledge, saveKnowledge, saveProduct } from './catalog.js'
+import { applyCatalogFeed, readCatalogFeed } from './catalog-feed.js'
 import { previewWebsiteCatalog, type ReadWebsitePage } from './website-catalog.js'
 import { createContactPictureLookup, instagramContacts } from './contacts.js'
 import { audit, igId, object, problem, transaction, uuid, type Database } from './db.js'
 import { decide } from './decision.js'
+import { generateDecision, type SalesModel } from './model.js'
 import { loadSalesInput, queueSalesReply, validEditedReply } from './pipeline.js'
 import { publishedAutomations } from '../automations/published-automations.js'
 import { deleteAutomation } from '../automations/automation-actions.js'
@@ -69,6 +71,7 @@ export function createSalesRoutes(options: {
   encryptionKey: Uint8Array
   accounts: ReadonlySet<string>
   aiConfigured: boolean
+  model?: SalesModel
   wake?: QueueSignals
   counts?: CountsCache
   websiteReader?: ReadWebsitePage
@@ -76,6 +79,7 @@ export function createSalesRoutes(options: {
   const { db } = options
   const websiteRequests = new Map<string, number>()
   let websiteActive = 0
+  const modelTests = new Map<string, number>()
   const contactPicture = createContactPictureLookup(db, options.meta.getContactPicture, options.encryptionKey)
   async function subscribeMessages(workspace: string, account?: string) {
     const connection = await options.connections.get(workspace)
@@ -104,7 +108,7 @@ export function createSalesRoutes(options: {
       exists(select 1 from media_products m join catalog_products p on (p.workspace_id,p.id)=(m.workspace_id,m.product_id)
         join media_items ig on (ig.workspace_id,ig.id)=(m.workspace_id,m.media_id)
         where m.workspace_id=w.id and ig.connection_id=c.id and m.account_id=c.external_account_id
-        and p.archived_at is null and p.verified_at>now()-interval '7 days'
+        and p.archived_at is null and p.verified_at>now()-case when p.sku like 'FEED-%' then interval '1 day' else interval '7 days' end
         and p.facts->>'price' is not null and p.facts->>'availability' <> 'unknown') as "productReady"
       from workspaces w left join channel_connections c on c.workspace_id=w.id and c.provider='INSTAGRAM'
       left join instagram_connection_credentials k on k.connection_id=c.id where w.id=$1`, [workspace])
@@ -345,8 +349,8 @@ export function createSalesRoutes(options: {
       }
     }
     if (request.method === 'POST') {
-      if (path === 'catalog/website-preview') {
-        await authorize('KNOWLEDGE_MANAGE')
+      if (path === 'catalog/website-preview' || path === 'catalog/feed-sync') {
+        const session = await authorize('KNOWLEDGE_MANAGE')
         const value = decodeJson(await readBody(request, 4096))
         const now = Date.now()
         for (const [id, expires] of websiteRequests) if (expires <= now) websiteRequests.delete(id)
@@ -355,7 +359,21 @@ export function createSalesRoutes(options: {
         }
         websiteRequests.set(workspace, now + 30_000)
         websiteActive++
-        try { return await previewWebsiteCatalog(value, options.websiteReader) }
+        try {
+          if (path === 'catalog/website-preview') {
+            const preview = await previewWebsiteCatalog(value, options.websiteReader)
+            const existing = await db.query<{sku:string}>('select sku from catalog_products where workspace_id=$1 and sku=any($2::text[])',
+              [workspace, preview.products.map(item => item.sku)])
+            return { ...preview, existingSkus: existing.rows.map(row => row.sku) }
+          }
+          const snapshot = await readCatalogFeed(value, options.websiteReader)
+          return await transaction(db, async client => {
+            await client.query('select id from workspaces where id=$1 for no key update', [workspace])
+            const result = await applyCatalogFeed(client, workspace, snapshot)
+            await audit(client, workspace, session.clerkUserId, 'sales.catalog.feed-sync', workspace, requestId)
+            return result
+          })
+        }
         finally { websiteActive-- }
       }
       if (path === 'comment-automations/publish') return command('AUTOMATION_MANAGE', (client, body, actor) =>
@@ -449,13 +467,25 @@ export function createSalesRoutes(options: {
         await client.query('update workspaces set is_automation_enabled=$2,version=version+1,updated_at=now() where id=$1', [workspace, enabled])
         return { enabled }
       })
-      if (path === 'preview') {
-        await authorize('DRAFT_CREATE')
+      if (path === 'preview' || path === 'preview/ai') {
+        await authorize(path === 'preview/ai' ? 'KNOWLEDGE_MANAGE' : 'DRAFT_CREATE')
         const value = object(decodeJson(await readBody(request, 8000)))
         const text = inputText(value.text, 'inquiry', 2500, true)
         const media = value.mediaId === undefined || value.mediaId === '' ? null : inputText(value.mediaId, 'media ID', 30, true)
         if (media && !igId.test(media)) problem(422, 'INVALID_INPUT', 'Enter a valid Instagram media ID.')
-        return decide(await loadSalesInput(db, workspace, text, media))
+        const input = { ...await loadSalesInput(db, workspace, text, media), directMessage: !media }
+        if (path === 'preview') return decide(input)
+        if (!options.model) problem(409, 'MODEL_NOT_CONFIGURED', 'The AI provider is not configured. Use the free catalog preview instead.')
+        if (value.confirmed !== true) problem(422, 'AI_TEST_CONFIRMATION', 'Confirm this limited test may call the configured AI provider.')
+        const now = Date.now()
+        for (const [id, expiry] of modelTests) if (expiry <= now) modelTests.delete(id)
+        // Small bounded, operator-initiated diagnostic budget, independent of
+        // live automation. The actual decision code may skip the paid call.
+        if (modelTests.has(workspace) || modelTests.size >= 20) problem(429, 'AI_PREVIEW_RATE_LIMIT', 'Wait before running another AI provider test.')
+        modelTests.set(workspace, now + 3_600_000)
+        const generated = await generateDecision(input, options.model)
+        if (!generated.calls) modelTests.delete(workspace)
+        return generated
       }
       const control = /^conversations\/([^/]+)\/control$/.exec(path)
       if (control && uuid.test(control[1])) return command('THREAD_AUTOMATION_PAUSE', async (client, body) => {
