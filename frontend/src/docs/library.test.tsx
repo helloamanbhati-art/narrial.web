@@ -18,6 +18,18 @@ describe('Narrial help center', () => {
     expect(renderToStaticMarkup(<HelpCenter />).includes('aria-label="Close documentation"')).toBe(visible)
   })
 
+  it('renders docs before JavaScript loads using only the lightweight docs images', () => {
+    const home = renderToStaticMarkup(<HelpCenter pathname="/docs/" prerendered />)
+    expect(home).toContain('<h1>How can we help?</h1>')
+    expect(home).toContain('/docs-mascot-320.webp')
+    expect(home).not.toContain('.png')
+    const path = '/docs/comments/keywords/'
+    const guide = renderToStaticMarkup(<HelpCenter pathname={path} prerendered />)
+    expect(guide).toContain('<h1>Comment keywords</h1>')
+    expect(guide).not.toContain('mascot')
+    expect(resolvePage(path + 'index.html').article).toBe(resolvePage(path).article)
+  })
+
   it('resolves the index and handles unknown or incomplete links', () => {
     for (const path of ['/docs', '/docs/']) {
       expect(resolvePage(path)).toMatchObject({ missing: false, topic: undefined, article: undefined })

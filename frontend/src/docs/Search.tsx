@@ -1,9 +1,10 @@
 import { ArrowRight, Search, X } from 'lucide-react'
-import { useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useState, type KeyboardEvent, type RefObject } from 'react'
 import { searchGuides, supportUrl } from './library'
 
 export function SearchButton({ onClick, large = false }: { onClick: () => void; large?: boolean }) {
-  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+  const [mac, setMac] = useState(false)
+  useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.platform)), [])
   return <button className={large ? 'search-trigger hero-search' : 'search-trigger bar-search'}
     onClick={onClick} aria-haspopup="dialog" aria-label="Search documentation" aria-keyshortcuts="Control+k Meta+k">
     <Search aria-hidden="true" /><span>{large ? 'Search the help center…' : 'Search docs…'}</span>

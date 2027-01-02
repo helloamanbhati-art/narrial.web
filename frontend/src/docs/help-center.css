@@ -19,8 +19,8 @@ body:has(dialog[open]) { overflow: hidden; }
   font: 500 15px/1.5 Manrope, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-html:has(.help[data-theme="dark"]) { background: #000; color-scheme: dark; }
-.help[data-theme="dark"] {
+html[data-docs-theme=dark] { background: #000; color-scheme: dark; }
+html[data-docs-theme=dark] .help {
   color-scheme: dark;
   --paper: #000;
   --subtle: #111214;
@@ -47,7 +47,7 @@ html:has(.help[data-theme="dark"]) { background: #000; color-scheme: dark; }
 .header-inner, .docs-layout { width: min(100%, 1560px); margin: auto; display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); }
 .header-inner { height: calc(var(--header) - 1px); align-items: center; grid-template-columns: var(--sidebar) 1fr auto; padding-right: 36px; }
 .docs-brand { display: flex; align-items: center; width: fit-content; margin-left: 24px; font-size: 21px; letter-spacing: -.05em; font-weight: 800; white-space: nowrap; }
-.docs-brand img { width: 40px; margin-right: 5px; }
+.docs-brand img { width: 40px; height: auto; margin-right: 5px; }
 .docs-brand span { margin-left: 16px; padding-left: 16px; border-left: 1px solid var(--line); font-size: 16px; letter-spacing: -.02em; font-weight: 600; color: var(--muted); }
 .header-links, .help .open-app, .help .search-trigger, .help .icon-action { display: flex; align-items: center; }
 .header-links { gap: 20px; font-size: 14px; font-weight: 650; }
@@ -94,13 +94,13 @@ html:has(.help[data-theme="dark"]) { background: #000; color-scheme: dark; }
 .hero-search kbd { background: var(--subtle); }
 .help .search-trigger:hover { border-color: var(--focus); }
 .hero-drawing { position: absolute; bottom: 0; right: 1.5%; width: 40%; max-width: 444px; aspect-ratio: 410/250; z-index: -1; color: #ed8855; }
-.hero-drawing img { position: absolute; width: 72%; bottom: -9%; right: 1%; transform: rotate(5deg); }
+.hero-drawing img { position: absolute; height: auto; width: 72%; bottom: -9%; right: 1%; transform: rotate(5deg); }
 .hero-drawing svg { width: 100%; height: 100%; }
-.help[data-theme="dark"] .docs-hero { color: var(--text); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
-.help[data-theme="dark"] .hero-search { background: var(--subtle); border-color: var(--line); }
-.help[data-theme="dark"] .hero-search:hover { border-color: var(--focus); }
-.help[data-theme="dark"] .docs-hero p { color: var(--body); }
-.help[data-theme="dark"] dialog { border: 1px solid var(--line); }
+html[data-docs-theme=dark] .help .docs-hero { color: var(--text); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+html[data-docs-theme=dark] .help .hero-search { background: var(--subtle); border-color: var(--line); }
+html[data-docs-theme=dark] .help .hero-search:hover { border-color: var(--focus); }
+html[data-docs-theme=dark] .help .docs-hero p { color: var(--body); }
+html[data-docs-theme=dark] .help dialog { border: 1px solid var(--line); }
 .home-section { margin: 40px 0 0; }
 .home-section h2 { margin-bottom: 20px; }
 .topics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
@@ -115,7 +115,7 @@ html:has(.help[data-theme="dark"]) { background: #000; color-scheme: dark; }
 [data-topic="stats"] { background: #e2f7fb; color: #1285a2; }
 [data-topic="settings"] { background: #ecedfa; color: #5a65bd; }
 [data-topic="troubleshooting"] { background: #ffebea; color: #d84e4c; }
-.help[data-theme="dark"] .topic-icon { background: color-mix(in srgb, currentColor 14%, #111); filter: brightness(1.4); }
+html[data-docs-theme=dark] .help .topic-icon { background: color-mix(in srgb, currentColor 14%, #111); filter: brightness(1.4); }
 .topic-card h3 { margin: 19px 0 7px; font-size: 18px; letter-spacing: -.03em; }
 .topic-card p, .guide-link p { color: var(--muted); font-size: 14px; line-height: 1.55; }
 .topic-count { margin-top: auto; padding-top: 19px; width: 100%; display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 13px; font-weight: 600; }
@@ -162,7 +162,7 @@ html:has(.help[data-theme="dark"]) { background: #000; color-scheme: dark; }
 .tester input, .tester select { width: 100%; font: inherit; font-weight: 500; padding: 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); }
 .tester span { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--accent); }
 .tester span[data-match="true"] { color: #157456; }
-.help[data-theme="dark"] .tester span[data-match="true"] { color: #65dbad; }
+html[data-docs-theme=dark] .help .tester span[data-match="true"] { color: #65dbad; }
 .tester small { color: var(--muted); font-size: 13px; }
 .missing a { display: inline-block; margin-top: 24px; text-decoration: underline; }
 

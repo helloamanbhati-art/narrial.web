@@ -11,10 +11,18 @@ export const articles = topics.flatMap(topic => topic.guides.map(guide => ({
 })))
 
 export function resolvePage(pathname: string) {
-  const path = pathname.endsWith('/') ? pathname : pathname + '/'
+  const path = pathname.endsWith('/') ? pathname : pathname.replace(/\/index\.html$/, '') + '/'
   const article = articles.find(item => item.href === path)
   const topic = article?.topic ?? topics.find(item => docsPath(item) === path)
   return { topic, article, missing: !topic && path !== '/docs/' }
+}
+
+export function pageMetadata({ topic, article, missing }: ReturnType<typeof resolvePage>) {
+  const name = missing ? 'Page not found' : article?.guide.title ?? topic?.title
+  return {
+    title: (name ? name + ' · ' : '') + 'Narrial AI Help Center',
+    description: article?.guide.intro ?? topic?.description ?? 'Search Narrial AI guides for Instagram automations, your store catalog, contacts and analytics.',
+  }
 }
 
 export const questions = [
