@@ -1,6 +1,6 @@
 # Merchant catalog feed and safe reply testing
 
-The Catalog & knowledge page (AI Agents) supports two separate data sources.
+The Catalog & knowledge page supports two separate data sources.
 
 - **Import products from your website** discovers public structured product facts. The merchant must verify those facts. A repeated preview identifies previously imported SKUs.
 - **Sync a merchant product feed** accepts an HTTPS JSON endpoint that the merchant controls and explicitly authorizes. This is a manual refresh of a complete feed, not a scheduled synchronization or an authorized Shopify/WooCommerce API connector.

@@ -95,10 +95,10 @@ describe('Narrial product home', () => {
     expect(sidebarWheelStep({ ...wheel, metaKey: true })).toBe(0)
   })
 
-  it('shows AI Agents as coming soon and prevents navigation', () => {
+  it('omits AI Agents from workspace navigation', () => {
     const markup = renderToStaticMarkup(<ProductHome />)
 
-    expect(markup).toMatch(/<button class="is-coming-soon" type="button" disabled="" title="Coming soon">.*<span>AI Agents<\/span><b>Soon<\/b><\/button>/)
+    expect(markup).not.toContain('AI Agents')
   })
 
   it('shows the signed-in user control so the account menu and logout are reachable', () => {

@@ -108,7 +108,6 @@ export function WebsiteConnectionCard({ api, owner, onCatalog }: { api?: SalesAp
   const approved = site?.approved
   const stale = approved && Date.now() - Date.parse(approved.observedAt) >= 86400000
   const reviewing = site?.stage === 'review'
-  if (!owner && !site) return null
   if (connection === 'unavailable') return <section className="dash-website" aria-label="Website knowledge">
     <div className="site-panel site-summary">
       <div><p>Website connections are temporarily unavailable. You can still import products from your store.</p></div>
@@ -131,6 +130,7 @@ export function WebsiteConnectionCard({ api, owner, onCatalog }: { api?: SalesAp
       </div>
       {!approved && !polling && !reviewing && <p>By connecting, you confirm permission to read these public pages and analyze them with your configured AI provider.</p>}
     </form>}
+    {!approved && <button type="button" className="site-catalog" onClick={onCatalog}>Open catalog</button>}
     {error && <p id={errorId} role="alert">{error} <button type="button" onClick={() => { setConnection(undefined); setRevision(n => n+1) }}>Reload</button></p>}
     {polling && <div role="status"><Progress stage={scanning && site ? site.stage : 'checking'} pages={scanning ? site?.pages ?? 0 : 0} /></div>}
     {!polling && site && <div className="site-panel">

@@ -88,7 +88,6 @@
 .dash-nav button:disabled { cursor: default; opacity: 1; }
 .dash-nav button.is-active, .dash-nav a.is-active { border-color: var(--d-border); background: var(--d-control); color: var(--d-text); box-shadow: none; }
 .dash-nav button.is-active svg, .dash-nav a.is-active svg { color: var(--d-accent); }
-.dash-nav button b, .dash-nav a b { margin-left: auto; padding: 2px 6px; border-radius: 7px; background: #19263d; color: #c5d8ff; font-size: 9px; }
 .dash-nav--utility { margin: 5px 0 0; }
 .dash-nav--utility button, .dash-nav--utility a { height: 31px; }
 .dash-sidebar-bottom { margin-top: auto; }
@@ -187,6 +186,7 @@
 }
 .dash-website-controls button:hover { filter: brightness(1.15); }
 .dash-website p { margin: 7px 0; font-size: 12px; color: var(--d-muted); }
+.dash-website .site-catalog { padding: 6px 0; border: 0; background: transparent; color: var(--d-accent); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 .dash-website summary { cursor: pointer; padding-block: 7px; }
 .dash-website svg { width: 16px; height: 16px; flex-shrink: 0; }
 .dash-website .site-warning { color: #f7ca81; }
@@ -280,13 +280,6 @@
 .dash-top-automation strong { font-size: 11px; }
 .dash-top-automation > span { margin-top: 8px; color: var(--d-text); }
 
-.dash-build-ai { margin-top: 22px; min-height: 72px; padding: 14px 16px; border: 1px solid var(--d-border); border-radius: 16px; display: flex; align-items: center; justify-content: space-between; gap: 18px; background: var(--d-card); }
-.dash-build-ai > div { display: flex; align-items: center; gap: 12px; }
-.dash-build-ai > div > span { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--d-control); color: var(--d-text); }
-.dash-build-ai svg { width: 15px; height: 15px; }
-.dash-build-ai h2 { margin: 0; font-size: 11px; }
-.dash-build-ai p { margin: 3px 0 0; color: var(--d-text); font-size: 9px; }
-.dash-build-ai button { height: 30px; padding: 0 10px; border: 1px solid var(--d-border); border-radius: 8px; display: flex; align-items: center; gap: 6px; background: var(--d-card); color: var(--d-text); font-size: 10px; }
 .dash-updated { margin: 10px 3px 0; color: var(--d-muted); font-size: 9px; }
 
 .dash-data-error { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--d-error-border); border-radius: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--d-error-bg); color: var(--d-error); }
@@ -336,8 +329,6 @@
   .dash-metric-row article { padding: 8px; border: 0; }
   .dash-performance-bottom { grid-template-columns: 1fr; }
   .dash-performance-bottom article { padding: 12px 0; border-right: 0; border-bottom: 1px solid #e8e8ea; }
-  .dash-build-ai { align-items: stretch; flex-direction: column; }
-  .dash-build-ai button { justify-content: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {

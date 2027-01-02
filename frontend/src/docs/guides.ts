@@ -234,7 +234,7 @@ export const topics: Topic[] = [
       },
       {
         slug: 'products', title: 'Add products and variants',
-        intro: 'On Home, find Build with AI and select Open AI Agents. If you’ve approved a website, Test replies & map posts also takes you to Catalog & knowledge.',
+        intro: 'On Home, select Open catalog. If you already approved a website, select Test replies & map posts instead.',
         sections: [
           { heading: 'Enter a product', steps: [
             'As the owner, choose **Add product**. Enter its SKU, name, category, currency, purchase URL and source. Check price and availability against that source.',
@@ -249,7 +249,7 @@ export const topics: Topic[] = [
         slug: 'feed', title: 'Sync a merchant feed',
         intro: 'If your shop publishes a complete JSON catalog, the workspace owner can refresh up to 50 products in one sync.',
         sections: [
-          { heading: 'Prepare the feed', text: 'Open **Home → Open AI Agents → Sync a merchant product feed**. Expand **Required feed format** for the exact fields. Set **complete** to true and use the real UTC snapshot time in **updatedAt**. Use a public HTTPS endpoint that serves JSON directly. Purchase URLs must share its origin.' },
+          { heading: 'Prepare the feed', text: 'In **Catalog & knowledge**, open **Sync a merchant product feed**. Expand **Required feed format** for the exact fields. Set **complete** to true and use the real UTC snapshot time in **updatedAt**. Use a public HTTPS endpoint that serves JSON directly. Purchase URLs must share its origin.' },
           { heading: 'Sync the full selection', steps: [
             'Check that the snapshot contains every product you want to keep verified. Enter the **JSON feed URL** without credentials or tokens.',
             'Confirm authorization, choose **Sync product feed** and review the confirmation. Check the results and preview a question about a changed product.',
@@ -260,7 +260,7 @@ export const topics: Topic[] = [
         slug: 'assistant', title: 'Test the catalog assistant',
         intro: 'Set the language and review preferences, then check how Narrial answers a product question before allowing live replies.',
         sections: [
-          { heading: 'Save your business knowledge', text: 'On **Home**, choose **Open AI Agents**. Under **Approved business knowledge**, choose Match customer, English, Hindi or Hinglish. Set the tone, sales preferences, handoff instructions and policies. Put the FAQ question on the first line. Choose **Save approved knowledge**.' },
+          { heading: 'Save your business knowledge', text: 'In **Catalog & knowledge**, find **Approved business knowledge**. Then choose Match customer, English, Hindi or Hinglish. Set the tone, sales preferences, handoff instructions and policies. Put the FAQ question on the first line. Choose **Save approved knowledge**.' },
           { heading: 'Preview an answer', text: 'Under **Preview a grounded reply**, enter a **Test inquiry** such as “Price?” and the Instagram media ID of a mapped Reel. Select **Preview reply**. Check the item, price and link. The standard test sends nothing to Instagram. The optional AI provider test can incur usage and allows one attempt per hour.' },
           { heading: 'Choose how to send', text: 'Resolve any missing requirements shown on the page. **Review each reply before sending** is on by default. To allow automatic verified replies, the owner can turn it off and save. Select **Start catalog assistant** and confirm. Use **Pause catalog assistant** to stop it.', note: 'Published chat and comment rules run independently. To stop one of those, pause it in Automations.' },
         ],

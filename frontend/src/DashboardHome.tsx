@@ -103,7 +103,6 @@ export function DashboardHome({ workspace, api, summary, media, range, onRangeCh
           </div>
         </div></section>
 
-        <section className="dash-build-ai"><div><span><Sparkles /></span><div><h2>Build with AI</h2><p>Teach Narrial your catalog and approved business knowledge.</p></div></div><button type="button" onClick={() => onPageChange('catalog')}>Open AI Agents <ArrowRight /></button></section>
         <p className="dash-updated">Last updated {new Date(summary.lastUpdated).toLocaleString()} · Metrics use provider-accepted sends.</p>
       </>}
     </div>

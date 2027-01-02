@@ -80,7 +80,7 @@
   .dash-content, .automations-page, .contacts-page, .stats-content { min-width: 0; }
   .dash-workspace :is(.dash-ranges, .stats-ranges) button { min-height: 44px; font-size: 12px; }
   .dash-workspace .dash-section-head button { min-height: 44px; font-size: 12px; }
-  .dash-workspace .dash-build-ai button { min-height: 44px; font-size: 12px; }
+  .dash-website .site-catalog { min-height: 44px; }
   .dash-workspace .instagram-connect {
     height: auto;
     min-height: 76px;
