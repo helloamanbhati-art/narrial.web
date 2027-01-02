@@ -69,6 +69,29 @@ describe('Story Reply automation draft', () => {
     }
   })
 
+  it('upgrades a local story draft and keeps edits tied to the published version', () => {
+    const draft = createAutomationDraft('workspace', 'STORY_REPLY')
+    const local = new Map<string, string>()
+    vi.stubGlobal('window', { localStorage: { getItem: (key: string) => local.get(key), setItem: (key: string, value: string) => local.set(key, value) } })
+    try {
+      persistAutomationDraft('workspace', { ...draft, publicationId: undefined })
+      const restored = loadAutomationDraft('workspace', 'STORY_REPLY')
+      expect(restored.publicationId).toBeTruthy()
+      const publication = {
+        id: restored.publicationId!, version: 1, type: 'STORY_REPLY' as const, name: 'Published story', accountId: '12',
+        publishedAt: new Date().toISOString(), mediaSelectionMode: 'any' as const, selectedMediaId: null,
+        keywordMode: draft.keywordMode, keywordMatch: draft.keywordMatch, keywords: draft.keywords,
+        publicReply: { enabled: false, mode: 'manual' as const, replies: [] }, delay: draft.delay,
+        directMessage: { ...draft.directMessage, quickReplies: ['Help'], quickReplyActions: { 'reply:Help': 'How can we help?' } },
+      }
+      const edit = loadAutomationDraft('workspace', 'STORY_REPLY', publication)
+      expect(edit).toMatchObject({ publicationId: publication.id, version: 1, name: publication.name, directMessage: publication.directMessage })
+      persistAutomationDraft('workspace', { ...edit, name: 'Local edit' })
+      expect(loadAutomationDraft('workspace', 'STORY_REPLY', publication).name).toBe('Local edit')
+      expect(loadAutomationDraft('workspace', 'STORY_REPLY', { ...publication, version: 2 }).name).toBe(publication.name)
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('requires messaging permission and an active story only in specific-story mode', () => {
     const draft = { ...createAutomationDraft('workspace', 'STORY_REPLY'), selectedMediaId: 'story-1', accountId: 'account-1' }
     const context = { accountId: 'account-1', scopes: ['instagram_basic'], storyAvailable: false }

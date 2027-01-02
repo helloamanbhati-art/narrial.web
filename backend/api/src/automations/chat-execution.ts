@@ -1,3 +1,5 @@
+import type { StoryAutomation } from '@narrial/contracts'
+import { matchMediaAutomation, storySteps } from './media-automations.js'
 import type { Db } from '../sales/db.js'
 import { parseChatAutomationConfig, type ChatAutomationConfig, type ChatStep } from './chat-automations.js'
 
@@ -11,6 +13,8 @@ type IncomingChat = {
   accountId: string
   username: string | null
   body: string
+  storyId?: string
+  occurredAt?: Date
   recoveredMessageTime?: Date | null
 }
 
@@ -47,35 +51,57 @@ function messageText(step: ChatStep, input: IncomingChat, businessName: string |
   return replies.length ? `${body}\n\nReply with: ${replies.join(' · ')}` : body
 }
 
-async function queueStep(db: Db, input: IncomingChat, automation: { id: string; published_version: number }, step: ChatStep, executionId?: string) {
-  const { rows: [profile] } = await db.query<{account_username: string | null}>('select account_username from channel_connections where workspace_id=$1 and id=$2', [input.workspaceId, input.connectionId])
-  const reply = messageText(step, input, profile?.account_username ?? null)
+async function queueStep(db: Db, input: IncomingChat, automation: { id: string; published_version: number }, step: ChatStep, executionId?: string, story?: StoryAutomation) {
+  let reply = step.text
+  if (!story) {
+    const { rows: [profile] } = await db.query<{account_username: string | null}>(
+      'select account_username from channel_connections where workspace_id=$1 and id=$2', [input.workspaceId, input.connectionId])
+    reply = messageText(step, input, profile?.account_username ?? null)
+  }
+  const storyPrompt = Boolean(story && step.choices.length)
+  const delay = !executionId && story?.delay.enabled ? story.delay.duration * (story.delay.unit === 'minutes' ? 60 : 1) : 0
   const decision = { intent: 'other', action: 'reply', product_ids: [], fact_references: [], reply_text: reply,
+    ...(storyPrompt ? { story_prompt: true } : {}),
     reason_code: 'PUBLISHED_CHAT_AUTOMATION', automation_id: automation.id, automation_version: automation.published_version }
   await db.query(`update sales_inquiries set state='READY',decision=$3::jsonb,updated_at=now() where workspace_id=$1 and id=$2`,
     [input.workspaceId, input.inquiryId, JSON.stringify(decision)])
-  await db.query(`insert into reply_actions (workspace_id,inquiry_id,type,final_text,idempotency_key)
-    values ($1,$2,'DM_REPLY',$3,$4) on conflict (inquiry_id,type) do nothing`,
-    [input.workspaceId, input.inquiryId, reply, `chat:${automation.id}:${automation.published_version}:${input.providerEventId}`])
+  await db.query(`insert into reply_actions (workspace_id,inquiry_id,type,final_text,idempotency_key,next_attempt_at)
+    values ($1,$2,'DM_REPLY',$3,$4,now()+make_interval(secs=>$5)) on conflict (inquiry_id,type) do nothing`,
+    [input.workspaceId, input.inquiryId, reply, `chat:${automation.id}:${automation.published_version}:${input.providerEventId}`, delay])
   await db.query(`update webhook_receipts set processing_state='PROCESSED',processed_at=now() where workspace_id=$1 and id=$2`, [input.workspaceId, input.receiptId])
-  const status = step.choices.length ? 'WAITING' : 'COMPLETED'
+  // Only accept typed choices after the prompt has actually been delivered.
+  const status = storyPrompt ? 'RUNNING' : step.choices.length ? 'WAITING' : 'COMPLETED'
   if (executionId) await db.query(`update automation_executions set current_step_id=$3,status=$4,completed_at=case when $4='COMPLETED' then now() end,updated_at=now()
     where workspace_id=$1 and id=$2`, [input.workspaceId, executionId, step.id, status])
   else await db.query(`insert into automation_executions (workspace_id,automation_id,conversation_id,published_version,current_step_id,status,completed_at)
     values ($1,$2,$3,$4,$5,$6,case when $6='COMPLETED' then now() end)`,
-  [input.workspaceId, automation.id, input.conversationId, automation.published_version, step.id, status])
+  [input.workspaceId, automation.id, input.conversationId, automation.published_version, storyPrompt ? input.inquiryId : step.id, status])
 }
 
 export async function executePublishedChatAutomation(db: Db, input: IncomingChat): Promise<boolean> {
-  const { rows: [active] } = await db.query<{id: string; automation_id: string; current_step_id: string; published_version: number; published_config: unknown; updated_at: Date}>(
-    `select e.id,e.automation_id,e.current_step_id,e.published_version,a.published_config,e.updated_at from automation_executions e
+  // Explicit replies take priority over pending choices and generic DM triggers.
+  if (input.storyId && input.occurredAt) {
+    const rule = await matchMediaAutomation(db, 'STORY_REPLY', {
+      workspace: input.workspaceId, connection: input.connectionId, time: input.occurredAt,
+      account: input.accountId, media: input.storyId, body: input.body,
+    })
+    if (rule) {
+      await db.query(`update automation_executions set status='COMPLETED',completed_at=now(),updated_at=now()
+        where workspace_id=$1 and conversation_id=$2 and status='WAITING'`, [input.workspaceId, input.conversationId])
+      await queueStep(db, input, rule, storySteps(rule.published_config)[0], undefined, rule.published_config)
+      return true
+    }
+  }
+  const { rows: [active] } = await db.query<{id: string; automation_id: string; current_step_id: string; published_version: number; published_config: unknown; trigger_type: string; updated_at: Date}>(
+    `select e.id,e.automation_id,e.current_step_id,e.published_version,a.published_config,a.trigger_type,e.updated_at from automation_executions e
      join automations a on (a.workspace_id,a.id)=(e.workspace_id,e.automation_id)
-     where e.workspace_id=$1 and e.conversation_id=$2 and e.status='WAITING' and a.status='PUBLISHED' and a.trigger_type='INCOMING_MESSAGE'
+     where e.workspace_id=$1 and e.conversation_id=$2 and e.status='WAITING' and a.status='PUBLISHED' and a.trigger_type in ('INCOMING_MESSAGE','STORY_REPLY')
      and e.published_version=a.published_version and a.connection_id=$3 and e.updated_at>now()-interval '24 hours'
      order by e.started_at desc,e.id limit 1 for update of e`, [input.workspaceId, input.conversationId, input.connectionId])
   if (active) {
     if (input.recoveredMessageTime && input.recoveredMessageTime < active.updated_at) return false
-    const config = parseChatAutomationConfig(active.published_config)
+    const story = active.trigger_type === 'STORY_REPLY' ? active.published_config as StoryAutomation : undefined
+    const config = story ? { accountId: story.accountId, steps: storySteps(story) } : parseChatAutomationConfig(active.published_config)
     const current = config.steps.find(step => step.id === active.current_step_id)
     const choice = current && matchChoice(current.choices, input.body)
     if (!choice || config.accountId !== input.accountId) return false
@@ -94,7 +120,7 @@ export async function executePublishedChatAutomation(db: Db, input: IncomingChat
     }
     const next = config.steps.find(step => step.id === choice.target)
     if (!next) return false
-    await queueStep(db, input, automation, next, active.id)
+    await queueStep(db, input, automation, next, active.id, story)
     return true
   }
 

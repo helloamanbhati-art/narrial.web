@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Clapperboard, Grid2X2, Image as ImageIcon, Images, MessageCircleMore, Play } from 'lucide-react'
+import { CircleDashed, Clapperboard, Grid2X2, Image as ImageIcon, Images, MessageCircleMore, Play } from 'lucide-react'
 import type { PublishedAutomation } from '../../backend/packages/contracts/src/sales'
 import type { InstagramMedia } from './AutomationEditor'
 import type { SalesApi } from './sales-api'
@@ -53,6 +53,9 @@ function CoverImage({ post, tile = false }: { post: MediaCover; tile?: boolean }
 }
 
 export function AutomationCover({ item, media = [] }: { item: PublishedAutomation; media?: MediaCover[] }) {
+  if (item.type === 'STORY_REPLY') {
+    return <span className="automation-avatar is-story" role="img" aria-label={item.mediaId ? 'Selected story' : 'Any story'}><CircleDashed /></span>
+  }
   if (item.type === 'INCOMING_MESSAGE') {
     return <span className="automation-avatar is-message" role="img" aria-label="Incoming message"><MessageCircleMore /></span>
   }

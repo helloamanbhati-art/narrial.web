@@ -35,7 +35,7 @@ export const automationOptions: AutomationOption[] = [
   {
     id: 'stories',
     title: 'Story Replies',
-    description: 'Draft only. Preview replies to Instagram stories.',
+    description: 'Send an automatic DM when someone replies to your story.',
     categories: ['popular', 'all', 'templates'],
     trigger: 'A customer replies to a story',
     action: 'Open a direct conversation with a tailored reply',

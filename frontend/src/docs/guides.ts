@@ -35,7 +35,7 @@ export const topics: Topic[] = [
         slug: 'overview', title: 'What is Narrial AI?',
         intro: 'Narrial AI helps businesses answer Instagram comments and direct messages. You can write a fixed reply or teach the catalog assistant how to answer product questions.',
         sections: [
-          { heading: 'Choose a starting point', text: 'If someone comments “link” on a Reel, use **Post & Reel Comments** to send the product page privately. If they message you directly, use **Incoming Messages** to offer a choice of replies. **Story Replies** lets you test a draft on your device.' },
+          { heading: 'Choose a starting point', text: 'If someone comments “link” on a Reel, use **Post & Reel Comments** to send the product page privately. If they message you directly, use **Incoming Messages** to offer a choice of replies. Use **Story Replies** to send a DM when someone replies to a story.' },
           { heading: 'Answer product questions', text: 'For questions that depend on the item, connect your store on **Home**. Review the products and policies, match items to posts, then preview the assistant’s answers before enabling it.', note: 'The catalog assistant and published automations have separate controls. Pausing the assistant leaves your published rules in place.' },
           { heading: 'Find your way around', text: 'Use **Home** for setup and recent activity, **Automations** to edit rules, **Contacts** to find a customer and **Stats** to compare results. Open **Settings** to manage Instagram access. On mobile, tap **Menu** for the full sidebar.' },
         ],
@@ -182,18 +182,19 @@ export const topics: Topic[] = [
   },
   {
     slug: 'stories', title: 'Story replies', icon: CircleDashed,
-    description: 'Draft and preview replies to Instagram Stories.',
+    description: 'Send automatic DMs in response to Instagram story replies.',
     guides: [
       {
-        slug: 'preview', title: 'Preview a story reply',
-        intro: 'Story Replies is a draft-only editor. You can test a conversation on your device. Narrial currently cannot send it to Instagram.',
+        slug: 'preview', title: 'Publish a story reply',
+        intro: 'Send a direct message when someone replies to your Instagram story. You can test the conversation privately before publishing.',
         sections: [
-          { heading: 'Choose a story', text: 'Open **New automation → Story Replies**. For **A specific story**, select an active story from the connected account. Choose **Any story** to build a reusable preview.' },
-          { heading: 'Simulate a reply', steps: [
+          { heading: 'Choose a story', text: 'Open **New automation → Story Replies**. For **A specific story**, select an active story from the connected account. Choose **Any story** to include future stories as well.' },
+          { heading: 'Set up and test your message', steps: [
             'Under **Trigger**, enter **Specific keywords** or choose **Any story reply**.',
-            'Write your direct message. Try **Add button** or **Add quick reply** to see how a choice would look.',
+            'Write your direct message. You can add a website link or use **Add quick reply** to offer text choices. Write a follow-up for each choice. Customers type the choice to receive the follow-up.',
             'Open the DM preview and enter a sample in **Test a story reply**. Try a matching reply and a nonmatching one.',
-          ], note: 'Selecting Publish cannot activate story delivery. Use a post comment or incoming message rule for a live automation.' },
+            'Select **Publish**. In **Automations**, check that the rule is **Live** and test it by replying to the story from another Instagram account.',
+          ], note: 'A matching rule for a specific story takes priority over Any story. If neither matches, your usual incoming message rules can still respond.' },
         ],
       },
       {
@@ -375,7 +376,7 @@ export const topics: Topic[] = [
         sections: [
           { heading: 'Check the rule and account', steps: [
             'Check the handle in **Settings → Connected accounts**. If prompted, ask the owner to reconnect Instagram.',
-            'In **Automations**, find the rule and verify it is **Live**. Resume it if paused. A local story draft cannot go live.',
+            'In **Automations**, find the rule and verify it is **Live**. Resume it if paused. For a local story draft, open the editor and select **Publish**.',
             'Confirm the event type. A comment on a Reel needs a comment rule. A direct message needs an incoming message rule.',
           ] },
           { heading: 'Reproduce the match', text: 'For comments, check the post selection and test a new top-level comment in Preview. A matching post-specific rule takes priority. For DMs, paste the exact text into **Test automation**. Check punctuation, case and whether **Exact match** expects the whole message.' },
@@ -400,7 +401,7 @@ export const topics: Topic[] = [
         sections: [
           { heading: 'Post and Reel comments', text: 'Name the rule, select current media or all posts, and use **Add** for any keyword left in the input. Enable at least one reply. Fill each enabled message and check link labels and addresses. The private message including links must fit in 1,000 bytes.' },
           { heading: 'Incoming messages', text: 'Check the Instagram account, enter text in every step and give each choice a label and a valid destination. Wait for the draft to save before choosing **Publish**. If a rule changed elsewhere, reopen it from Automations and review the latest version.' },
-          { heading: 'Story replies', text: 'You can save and test Story Replies locally. The editor cannot deliver live story automations. Use **Incoming Messages** for a separate DM trigger.' },
+          { heading: 'Story replies', text: 'Check that the selected story is still active and the reply matches the trigger. Test by replying directly to the story. A regular DM or story mention does not trigger this rule.' },
         ],
       },
       {

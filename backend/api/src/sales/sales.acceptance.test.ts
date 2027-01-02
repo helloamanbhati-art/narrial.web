@@ -20,6 +20,7 @@ import { QueueWake } from './queue-wake.js'
 import { Recovery } from './recovery.js'
 import { purgeSalesData } from './retention.js'
 import { createSalesRoutes } from './routes.js'
+import { normalizeInstagram } from './webhook.js'
 
 const workspace = '2a000000-0000-4000-8000-000000000001'
 const other = '2a000000-0000-4000-8000-000000000002'
@@ -27,6 +28,25 @@ const connection = '2a000000-0000-4000-8000-000000000003'
 const account = '17841400000000001'
 const customer = '17841400000000002'
 const media = '18000000000000001'
+
+it('distinguishes Instagram story replies from mentions, shared media and inline DM replies', () => {
+  const timestamp = Date.now()
+  const messages = [
+    { reply_to: { story: { id: media } } },
+    { reply_to: { mid: 'another-message' } },
+    { attachments: [{ type: 'story_mention', payload: { ig_post_media_id: media } }] },
+    { reply_to: { story: { id: 'invalid' } } },
+    { reply_to: { story: { id: media } }, is_echo: true },
+  ].map((message, index) => ({
+    sender: { id: customer }, recipient: { id: account }, timestamp, message: { mid: String(index), text: 'Hello', ...message },
+  }))
+  for (const entry of [{ messaging: messages }, { changes: messages.map(value => ({ field: 'messages', value })) }]) {
+    const events = normalizeInstagram({ object: 'instagram', entry: [{ ...entry, id: account }] })
+    expect(events.map(event => event.storyId)).toEqual([media, undefined, undefined, undefined])
+    expect(events[0]).toMatchObject({ kind: 'DM', media, customer, account })
+  }
+})
+
 const purchase = 'https://shop.example.com/products/reef-sandal?variant=8'
 const product = {
   sku: 'REEF-1', name: 'Reef sandal', category: 'footwear', description: 'Summer footwear',
@@ -212,6 +232,11 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
   const fetchMeta = vi.fn<typeof fetch>(async (url, init) => {
     expect(init?.headers).toMatchObject({ Authorization: 'Bearer test-token' })
     const path = new URL(String(url)).pathname
+    if (path.endsWith('/stories')) {
+      expect(path.endsWith(`/${account}/stories`)).toBe(true)
+      return Response.json({ data: [{ id: media, media_type: 'IMAGE', timestamp: new Date().toISOString() },
+        { id: '12345', media_type: 'VIDEO', timestamp: new Date(Date.now() - 90_000_000).toISOString() }] })
+    }
     if (path.endsWith('/conversations')) {
       expect(path).toMatch(new RegExp(account + '/conversations$'))
       expect(new URL(String(url)).searchParams.get('platform')).toBe('instagram')
@@ -262,7 +287,7 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
         contentType: 'text/html', body: `<script type="application/ld+json">${JSON.stringify({ '@type': 'Product',
         name: 'Other store checked shirt', url: 'https://other.example.com/products/shirt', offers: { '@type': 'Offer', price: 1150, priceCurrency: 'INR' } })}</script>` }),
     }),
-    meta: { getContactPicture, prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: vi.fn(), getMediaCover: vi.fn().mockResolvedValue({ id: media, mediaType: 'REEL', previewUrl: 'https://scontent.cdninstagram.com/cover.jpg' }), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
+    meta: { getContactPicture, prepareCommentAutomation: meta.prepareCommentAutomation, getActiveStories: meta.getActiveStories, getMediaCover: vi.fn().mockResolvedValue({ id: media, mediaType: 'REEL', previewUrl: 'https://scontent.cdninstagram.com/cover.jpg' }), getBusinessProfile: vi.fn().mockResolvedValue({ recentMedia: [{ id: media, caption: 'Old price ₹1,250',
       mediaType: 'VIDEO', permalink: 'https://www.instagram.com/reel/example/', publishedAt: commentTime }] }) } })
   const server = createApiServer({ identityResolver, instagramAuthorization: { authorize: vi.fn() },
     sales: routes, salesLinks: db, instagramWebhook: { db, config, wake } })
@@ -717,6 +742,62 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
     await json(await api(`chat-automations/${second.id}/resume`, {}))
     // Comment 116 is still queued while the DM worker has finished.
     expect(await list()).toContainEqual(expect.objectContaining({ id: all.id, commentDelivery: 'queued' }))
+    const story = { ...specific, type: 'STORY_REPLY', id: '34000000-0000-4000-8000-000000000003',
+      name: 'Story details', publicReply: { enabled: false }, keywords: ['hello'],
+      directMessage: { ...specific.directMessage, text: 'Story offer', quickReplies: ['Details'],
+        quickReplyActions: { 'reply:Details': 'Here are the details.' } } }
+    const storyPath = `story-automations/${story.id}`
+    const publishStory = 'story-automations/publish'
+    expect((await api(publishStory, { ...story, selectedMediaId: '12345' })).status).toBe(409)
+    expect((await api(publishStory, { ...story, publicReply: specific.publicReply })).status).toBe(422)
+    expect((await api(publishStory, { ...story, steps: [{ text: 'Unconnected' }] })).status).toBe(422)
+    expect(await json(await api(publishStory, story))).toMatchObject({ version: 1, type: 'STORY_REPLY' })
+    expect(await json(await api(storyPath))).toMatchObject({ selectedMediaId: media, directMessage: story.directMessage })
+    expect((await api(storyPath, undefined, other, 'other')).status).toBe(404)
+    expect((await api(`comment-automations/${story.id}`)).status).toBe(404)
+    const anyStory = { ...story, id: '34000000-0000-4000-8000-000000000004', mediaSelectionMode: 'any',
+      keywordMode: 'any', directMessage: { enabled: true, text: 'Any story offer', buttons: [] } }
+    await json(await api(publishStory, anyStory))
+    const reply = (mid: string, text: string, id = media) => ({ object: 'instagram', entry: [{ id: account,
+      messaging: [{ sender: { id: customer }, recipient: { id: account }, timestamp: Date.now(),
+        message: { mid, text, reply_to: { story: { id } } } }] }] })
+    const storyEvent = reply('story-1', 'hello')
+    conversations = [{ messages: { data: [{ ...inbound, id: 'story-1', created_time: new Date().toISOString() }] } }]
+    expect(await recoverRecentDms(delivery)).toBe(0)
+    await json(await webhook(storyEvent))
+    await json(await webhook(storyEvent))
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(true)
+    expect(posts.at(-1)?.[1].message.text).toContain('Story offer')
+    expect(posts.at(-1)?.[1].message.text).toContain('Reply with: Details')
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(false)
+    await json(await webhook(dm('story-choice', 'Details', Date.now())))
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(true)
+    expect(posts.at(-1)?.[1].message.text).toBe('Here are the details.')
+    expect(await list()).toContainEqual(expect.objectContaining({ id: story.id, type: 'STORY_REPLY', mediaId: media,
+      hits: 1, replies: 2, chatDelivery: 'sent', trigger: expect.objectContaining({ mode: 'exact', keywords: ['hello'] }) }))
+    await json(await webhook(reply('story-2', 'hello', '88888')))
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(true)
+    expect(posts.at(-1)?.[1].message.text).toBe('Any story offer')
+    await json(await webhook(reply('story-3', 'helloagain')))
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(true)
+    expect(posts.at(-1)?.[1].message.text).toBe('Any story offer')
+    await json(await webhook(dm('regular-dm', 'hello', Date.now())))
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(true)
+    expect(posts.at(-1)?.[1].message.text).toContain('Welcome!')
+    await json(await api(`story-automations/${anyStory.id}/delete`, { confirmed: true }))
+    await json(await api(publishStory, { ...story, version: 1, delay: { enabled: true, unit: 'seconds', duration: 60 } }))
+    expect((await api(publishStory, { ...story, version: 1 })).status).toBe(409)
+    await json(await webhook(reply('story-delayed', 'hello')))
+    expect(await deliverSalesReply(delivery, 'dm')).toBe(false)
+    expect(await list()).toContainEqual(expect.objectContaining({ id: story.id, chatDelivery: 'queued' }))
+    expect((await pg.query("select status from automation_executions where automation_id=$1 and published_version=2", [story.id])).rows)
+      .toEqual([{ status: 'RUNNING' }])
+    await json(await api(`${storyPath}/pause`, {}))
+    expect(await list()).toContainEqual(expect.objectContaining({ id: story.id, status: 'paused' }))
+    await json(await api(`${storyPath}/resume`, {}))
+    expect(await list()).toContainEqual(expect.objectContaining({ id: story.id, status: 'live', chatDelivery: 'waiting' }))
+    await json(await api(`${storyPath}/delete`, { confirmed: true }))
+
     await pg.query("update channel_connections set expires_at=now()-interval '1 day' where id=$1", [connection])
     expect(await list()).toMatchObject(Array(4).fill({ status: 'blocked' }))
     await json(await api(`chat-automations/${chat.id}/pause`, {}))

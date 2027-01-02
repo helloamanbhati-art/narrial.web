@@ -47,7 +47,7 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
     )
     select a.id,a.status,a.published_at,a.published_config->>'name' as name,
       a.published_config->>'accountId' as account,a.trigger_type,a.published_config->>'selectedMediaId' as media_id,
-      case when a.trigger_type='COMMENT_TO_DM' then a.trigger_config else a.published_config->'trigger' end as trigger,
+      case when a.trigger_type in ('COMMENT_TO_DM','STORY_REPLY') then a.trigger_config else a.published_config->'trigger' end as trigger,
       c.external_account_id,c.state,c.granted_scopes,c.expires_at,k.connection_id is not null as credentials,
       case when a.trigger_type='COMMENT_TO_DM' then
         case when latest.status='COMPLETED' then 'sent'
@@ -61,7 +61,7 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
             and (a.published_config->>'selectedMediaId' is null or i.media_id=a.published_config->>'selectedMediaId'))
           then 'unmatched' else 'waiting' end
       end as comment_delivery,
-      case when a.trigger_type='INCOMING_MESSAGE' then
+      case when a.trigger_type in ('INCOMING_MESSAGE','STORY_REPLY') then
         case when dm.state='SENT' then 'sent'
           when dm.state='UNKNOWN' then 'unknown'
           when dm.state='PERMANENT_FAILURE' then 'failed'
@@ -78,7 +78,7 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
       order by x.started_at desc,x.id desc limit 1) latest on true
     left join lateral (select r.state from sales_inquiries i join reply_actions r
       on (r.workspace_id,r.inquiry_id)=(i.workspace_id,i.id)
-      where a.trigger_type='INCOMING_MESSAGE' and i.workspace_id=a.workspace_id and i.kind='DM'
+      where a.trigger_type in ('INCOMING_MESSAGE','STORY_REPLY') and i.workspace_id=a.workspace_id and i.kind='DM'
         and i.decision->>'reason_code'='PUBLISHED_CHAT_AUTOMATION'
         and i.decision->>'automation_id'=a.id::text and i.decision->>'automation_version'=a.published_version::text
         and r.actor_clerk_user_id is null and r.type='DM_REPLY'
@@ -88,7 +88,7 @@ export async function publishedAutomations(db: Db, workspace: string, accounts: 
     where a.workspace_id=$1 and a.channel='INSTAGRAM'
       and a.status in ('PUBLISHED','PAUSED') and a.published_version>0 and a.published_at is not null
       and a.published_config is not null and ((a.trigger_type='INCOMING_MESSAGE' and a.published_config->'steps'->0 is not null)
-        or (a.trigger_type='COMMENT_TO_DM' and a.published_config->>'type'='COMMENT_TO_DM'))
+        or (a.trigger_type in ('COMMENT_TO_DM','STORY_REPLY') and a.published_config->>'type'=a.trigger_type))
     order by a.published_at desc,a.id`, [workspace, cutoff])
   return rows.map(row => ({
     id: row.id, type: row.trigger_type, mediaId: row.media_id, name: row.name, trigger: row.trigger, publishedAt: row.published_at.toISOString(),

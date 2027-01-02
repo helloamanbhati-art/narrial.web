@@ -18,6 +18,10 @@ const deliveryLabels = {
 }
 
 function triggerDescription({ type, mediaId, trigger }: PublishedAutomation) {
+  if (type === 'STORY_REPLY') {
+    const scope = mediaId ? `Story ${mediaId}` : 'Any story'
+    return `${scope} · ${trigger.mode === 'any' ? 'Any story reply' : `Reply ${trigger.mode === 'exact' ? 'matches' : 'contains'} “${trigger.keywords.join('”, “')}”`}`
+  }
   if (type === 'COMMENT_TO_DM') {
     const scope = mediaId ? `Post or Reel ${mediaId}` : 'All posts and Reels'
     return `${scope} · ${trigger.mode === 'any' ? 'Any comment' : `Comment ${trigger.mode === 'exact' ? 'matches' : 'contains'} “${trigger.keywords.join('”, “')}”`}`
@@ -153,10 +157,11 @@ export function AutomationsScreen({ items = [], media, storyDraft, loading = fal
         {!loading && !error && visibleItems.map(item => <article className="automation-row" key={item.id}>
           <div className="automation-identity">
             <AutomationCover item={item} media={media} />
-            <span><strong>{item.name}</strong><small title={triggerDescription(item)}>{triggerDescription(item)}{item.type === 'COMMENT_TO_DM' && ` · ${item.replies.toLocaleString()} ${item.replies === 1 ? 'reply' : 'replies'} sent`}</small>
+            <span><strong>{item.name}</strong><small title={triggerDescription(item)}>{triggerDescription(item)}{item.type !== 'INCOMING_MESSAGE' && ` · ${item.replies.toLocaleString()} ${item.replies === 1 ? 'reply' : 'replies'} sent`}</small>
               {item.status === 'live' && item.commentDelivery && <small className="comment-delivery">{deliveryLabels[item.commentDelivery]}</small>}
               {item.status === 'live' && item.chatDelivery && <small className="comment-delivery">
-                {deliveryLabels[item.chatDelivery === 'waiting' ? 'chatWaiting' : item.chatDelivery]}
+                {item.chatDelivery === 'waiting' && item.type === 'STORY_REPLY' ? 'Waiting for a matching story reply'
+                  : deliveryLabels[item.chatDelivery === 'waiting' ? 'chatWaiting' : item.chatDelivery]}
               </small>}
             </span>
           </div>

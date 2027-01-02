@@ -86,7 +86,7 @@ export function DashboardHome({ workspace, api, summary, media, range, onRangeCh
           {latest ? <button className="dash-automation-row" type="button" onClick={() => onPageChange('automations')}>
             <span className="dash-table-labels"><b>Automation</b><b>Hits</b><b>Click rate</b><b>Clicks</b></span>
             <span className="dash-automation-data">
-              <span className="dash-automation-name"><AutomationCover item={latest} media={media} /><span><strong>{latest.name}</strong><small>{latest.type === 'COMMENT_TO_DM' ? 'Post & Reel Comments' : 'Incoming Messages'} · {automationStatus[latest.status]}</small></span></span>
+              <span className="dash-automation-name"><AutomationCover item={latest} media={media} /><span><strong>{latest.name}</strong><small>{latest.type === 'STORY_REPLY' ? 'Story Replies' : latest.type === 'COMMENT_TO_DM' ? 'Post & Reel Comments' : 'Incoming Messages'} · {automationStatus[latest.status]}</small></span></span>
               <b data-mobile-label="Hits">{latest.hits.toLocaleString()}</b><span className="dash-click-rate" data-mobile-label="Click rate">{clickRate}</span><b data-mobile-label="Clicks">{latest.clicks.toLocaleString()}</b><ChevronRight />
             </span>
           </button> : <p className="dash-updated">No published automations yet.</p>}

@@ -1,4 +1,4 @@
-import { matchesComment, type SavedCommentAutomation } from '../../backend/packages/contracts/src/sales'
+import { matchesComment, type SavedMediaAutomation } from '../../backend/packages/contracts/src/sales'
 
 export type MediaSelectionMode = 'specific' | 'any' | 'next'
 export type KeywordMode = 'keywords' | 'any'
@@ -59,7 +59,7 @@ export function createAutomationDraft(workspaceId: string, type: AutomationType 
   const story = type === 'STORY_REPLY'
   return {
     id: `${draftKind(type)}-${workspaceId}`,
-    publicationId: story ? undefined : crypto.randomUUID(),
+    publicationId: crypto.randomUUID(),
     type,
     accountId: null,
     name: story ? 'Story reply automation' : 'Instagram comment replies',
@@ -93,7 +93,7 @@ export function createAutomationDraft(workspaceId: string, type: AutomationType 
 const draftKind = (type: AutomationType) => type === 'STORY_REPLY' ? 'story-reply' : 'comment-to-dm'
 const storageKey = (workspaceId: string, type: AutomationType) => `narrial:${draftKind(type)}:${workspaceId}`
 
-export function loadAutomationDraft(workspaceId: string, type: AutomationType = 'COMMENT_TO_DM', publication?: SavedCommentAutomation): AutomationDraft {
+export function loadAutomationDraft(workspaceId: string, type: AutomationType = 'COMMENT_TO_DM', publication?: SavedMediaAutomation): AutomationDraft {
   const fallback = createAutomationDraft(workspaceId, type)
   if (publication) {
     const { id, publishedAt, ...config } = publication
@@ -191,7 +191,11 @@ export function validateAutomationDraft(draft: AutomationDraft, connected: boole
   if (draft.keywordMode === 'keywords' && !draft.keywords.length) issues.push('Add at least one trigger keyword.')
   if (!story && draft.publicReply.enabled && draft.publicReply.mode === 'manual' && !draft.publicReply.replies.some(value => value.trim())) issues.push('Add a public reply.')
   if (!story && draft.publicReply.enabled && draft.publicReply.mode === 'ai') issues.push('Choose a manual public reply before publishing.')
-  if (!story && !draft.name.trim()) issues.push('Name this automation.')
+  if (story && draft.steps.length) issues.push('Move draft steps to quick reply follow-ups or remove them before publishing.')
+  if (story && draft.directMessage.quickReplies.some(label => !draft.directMessage.quickReplyActions?.[`reply:${label}`]?.trim())) {
+    issues.push('Write a follow-up for each quick reply or remove unused choices.')
+  }
+  if (!draft.name.trim()) issues.push('Name this automation.')
   if (!story && draft.mediaSelectionMode === 'next') issues.push('Choose a specific post or all posts.')
   if (!story && !draft.directMessage.enabled && !draft.publicReply.enabled) issues.push('Enable a public reply or a direct message.')
   if (!story && draft.steps.length) issues.push('Remove extra steps. A comment supports one private message.')

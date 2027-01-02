@@ -42,7 +42,7 @@ export type InstagramMessage = {
 
 export type PublishedAutomation = {
   id: string
-  type: 'INCOMING_MESSAGE' | 'COMMENT_TO_DM'
+  type: 'INCOMING_MESSAGE' | MediaAutomation['type']
   mediaId: string | null
   name: string
   trigger: { mode: 'exact' | 'contains' | 'starts_with' | 'any'; keywords: string[] }
@@ -70,6 +70,17 @@ export type CommentAutomation = {
   delay: { enabled: boolean; duration: number; unit: 'seconds' | 'minutes' }
   directMessage: { enabled: boolean; text: string; buttons: { id: string; label: string; url: string }[] }
 }
+
+export type StoryAutomation = Omit<CommentAutomation, 'type' | 'directMessage'> & {
+  type: 'STORY_REPLY'
+  directMessage: CommentAutomation['directMessage'] & {
+    quickReplies: string[]
+    quickReplyActions: Record<string, string>
+  }
+}
+
+export type MediaAutomation = CommentAutomation | StoryAutomation
+export type SavedMediaAutomation = MediaAutomation & { id: string; version: number; publishedAt: string }
 
 export type SavedCommentAutomation = CommentAutomation & { id: string; version: number; publishedAt: string }
 

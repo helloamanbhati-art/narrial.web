@@ -242,7 +242,7 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
       else if (target === 'story-editor') url.searchParams.set('automation', 'story-reply')
       else if (target === 'chat-editor') url.searchParams.set('automation', 'chat')
       else url.searchParams.delete('automation')
-      if ((target === 'chat-editor' || target === 'automation-editor') && editId) url.searchParams.set('editId', editId)
+      if ((target === 'chat-editor' || target === 'automation-editor' || target === 'story-editor') && editId) url.searchParams.set('editId', editId)
       else url.searchParams.delete('editId')
       window.history.pushState(window.history.state, '', url)
     }
@@ -342,7 +342,7 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
         </section>
         : page === 'stats' ? <StatsScreen {...metrics} />
         : workspace ? <SalesWorkspace key={workspace.id} page={page}
-          editId={isChatEditorRoute() || isCommentEditorRoute() ? new URLSearchParams(window.location.search).get('editId') ?? undefined : undefined}
+          editId={isChatEditorRoute() || isCommentEditorRoute() || isStoryEditorRoute() ? new URLSearchParams(window.location.search).get('editId') ?? undefined : undefined}
           workspace={workspace} connection={connection} connectionLoading={connectionState === 'loading'} getToken={getToken}
           onPageChange={navigate} onCreateAutomation={createAutomation} />
         : page === 'inbox' ? <ContactsScreen error={error ?? ''} />

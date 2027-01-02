@@ -16,6 +16,7 @@ type InstagramEvent = {
   kind: 'COMMENT' | 'DM' | 'ECHO'
   media: string | null
   mediaType?: string
+  storyId?: string
   body: string
   time: Date
 }
@@ -71,9 +72,10 @@ export function normalizeInstagram(payload: unknown, now = Date.now()): Instagra
         if (!sender || !recipient || !time || !text || typeof messageId !== 'string' || !/^[\w.+=:/-]{1,240}$/.test(messageId) ||
           message.is_self || message.is_deleted || message.is_unsupported || message.admin_text ||
           (!echo && (recipient !== account || sender === account || message.is_echo))) continue
-        const media = list(message.attachments).map(item => id(object(object(item).payload).ig_post_media_id)).find(Boolean) ?? null
+        const storyId = !echo && id(object(object(message.reply_to).story).id)
+        const media = storyId || list(message.attachments).map(item => id(object(object(item).payload).ig_post_media_id)).find(Boolean) || null
         events.push({ account, customer: echo ? recipient : sender, username: echo ? null : username(object(value.sender).username),
-          id: messageId, kind: echo ? 'ECHO' : 'DM', media, body: text, time })
+          id: messageId, kind: echo ? 'ECHO' : 'DM', media, ...(storyId ? { storyId } : {}), body: text, time })
       }
     }
   }
@@ -214,7 +216,7 @@ async function storeInstagramEvents(db: Database, encryptionKey: Uint8Array, eve
         workspaceId: workspace, connectionId: connection.id, conversationId: thread.rows[0].id,
         inquiryId: inquiry.rows[0].id, receiptId: receipt.rows[0].id, providerEventId: event.id,
         accountId: event.account, username: event.username ?? contact.rows[0].username_snapshot,
-        body: event.body, recoveredMessageTime: graphConnection ? event.time : null,
+        body: event.body, storyId: event.storyId, occurredAt: event.time, recoveredMessageTime: graphConnection ? event.time : null,
       })
       const triggered = event.kind === 'COMMENT' && event.media && !thread.rows[0].paused && await executePublishedComment(client, {
         workspace, connection: connection.id, account: event.account, conversation: thread.rows[0].id,

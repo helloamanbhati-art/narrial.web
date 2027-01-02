@@ -19,7 +19,7 @@ import { loadSalesInput, queueSalesReply, validEditedReply } from './pipeline.js
 import { publishedAutomations } from '../automations/published-automations.js'
 import { activityColumns, activityTotals } from './message-activity.js'
 import { deleteAutomation } from '../automations/automation-actions.js'
-import { changeCommentStatus, getCommentAutomation, publishCommentAutomation } from '../automations/comment-automations.js'
+import { changeMediaStatus, getMediaAutomation, publishMediaAutomation } from '../automations/media-automations.js'
 import type { Counts, CountsCache } from '../redis/counts.js'
 import { decodeJson, readBody, type QueueSignals } from './webhook.js'
 import {
@@ -234,10 +234,10 @@ export function createSalesRoutes(options: {
         await authorize('METRICS_READ')
         return publishedAutomations(db, workspace, options.accounts, metricCutoff(url.searchParams.get('range')).cutoff)
       }
-      const comment = /^comment-automations\/([^/]+)$/.exec(path)
-      if (comment) {
+      const mediaRule = /^(comment|story)-automations\/([^/]+)$/.exec(path)
+      if (mediaRule) {
         await authorize('POLICY_READ')
-        return getCommentAutomation(db, workspace, comment[1])
+        return getMediaAutomation(db, workspace, mediaRule[2], mediaRule[1] === 'story' ? 'STORY_REPLY' : 'COMMENT_TO_DM')
       }
       if (path === 'chat-automations/draft') {
         await authorize('POLICY_READ')
@@ -410,11 +410,11 @@ export function createSalesRoutes(options: {
         }
         finally { websiteActive-- }
       }
-      if (path === 'comment-automations/publish') return command('AUTOMATION_MANAGE', (client, body, actor) =>
-        publishCommentAutomation(client, workspace, actor, body, options))
-      const commentState = /^comment-automations\/([^/]+)\/(pause|resume)$/.exec(path)
-      if (commentState) return command('AUTOMATION_MANAGE', client =>
-        changeCommentStatus(client, workspace, commentState[1], commentState[2] === 'resume', options))
+      if (path === 'comment-automations/publish' || path === 'story-automations/publish') return command('AUTOMATION_MANAGE', (client, body, actor) =>
+        publishMediaAutomation(client, workspace, actor, body, options, path === 'story-automations/publish' ? 'STORY_REPLY' : 'COMMENT_TO_DM'))
+      const mediaState = /^(comment|story)-automations\/([^/]+)\/(pause|resume)$/.exec(path)
+      if (mediaState) return command('AUTOMATION_MANAGE', client =>
+        changeMediaStatus(client, workspace, mediaState[2], mediaState[3] === 'resume', options, mediaState[1] === 'story' ? 'STORY_REPLY' : 'COMMENT_TO_DM'))
       if (path === 'chat-automations') return command('AUTOMATION_MANAGE', (client, body, actor) =>
         saveChatAutomation(client, workspace, actor, body))
       const chatUpdate = /^chat-automations\/([^/]+)$/.exec(path)
@@ -438,10 +438,10 @@ export function createSalesRoutes(options: {
         const automation = await getChatAutomation(db, workspace, chatTest[1])
         return simulateChatAutomation(automation, decodeJson(await readBody(request, 8000)))
       }
-      const removal = /^(chat|comment)-automations\/([^/]+)\/delete$/.exec(path)
+      const removal = /^(chat|comment|story)-automations\/([^/]+)\/delete$/.exec(path)
       if (removal) return command('AUTOMATION_MANAGE', async (client, body) => {
         if (object(body).confirmed !== true) problem(422, 'CONFIRM_DELETE', 'Confirm deletion of this automation.')
-        await deleteAutomation(client, workspace, removal[2], removal[1] === 'comment' ? 'COMMENT_TO_DM' : 'INCOMING_MESSAGE')
+        await deleteAutomation(client, workspace, removal[2], removal[1] === 'story' ? 'STORY_REPLY' : removal[1] === 'comment' ? 'COMMENT_TO_DM' : 'INCOMING_MESSAGE')
         return null
       })
       const chatDuplicate = /^chat-automations\/([^/]+)\/duplicate$/.exec(path)

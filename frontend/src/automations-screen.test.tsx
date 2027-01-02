@@ -42,6 +42,16 @@ describe('Narrial automations screen', () => {
     expect(filterAutomationList(automations, 'paused', 'hello')).toEqual([])
   })
 
+  it('identifies published story rules and their delivery status', () => {
+    const story: PublishedAutomation = { ...item, type: 'STORY_REPLY', name: 'Offers', mediaId: '123', chatDelivery: 'waiting' }
+    const markup = renderToStaticMarkup(<AutomationsScreen items={[story]} onEdit={() => {}} />)
+    expect(markup).toContain('Story 123')
+    expect(markup).toContain('Waiting for a matching story reply')
+    expect(markup).toContain('Edit Offers')
+    expect(filterAutomationList([story], 'live', 'story')).toEqual([story])
+    expect(renderToStaticMarkup(<AutomationsScreen items={[{ ...story, mediaId: null }]} />)).toContain('Any story')
+  })
+
   it('renders published names, recorded hits and no invented rate or trend', () => {
     const markup = renderToStaticMarkup(<AutomationsScreen items={[item]} onToggle={() => {}} onEdit={() => {}} onDelete={() => {}} />)
     expect(markup).toContain('Pause Welcome flow')

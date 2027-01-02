@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import type { InstagramConnection, Workspace } from './instagram-connection'
-import type { SavedCommentAutomation } from '../../backend/packages/contracts/src/sales'
+import type { SavedMediaAutomation } from '../../backend/packages/contracts/src/sales'
 import type { SalesApi } from './sales-api'
 import {
   clearPublishedDraft,
@@ -163,8 +163,7 @@ function InstagramPreview({ tab, setTab, draft, media, story, account, avatar, t
         {!draft.directMessage.enabled && <p className="builder-simulation-note">Direct messages are off.</p>}
         {draft.directMessage.enabled && matches && <>
         <div className="builder-bubble is-business">{draft.directMessage.text || 'Your direct message will appear here.'}</div>
-        {draft.directMessage.buttons.map(button => isStory ? <button className="builder-preview-action" type="button" key={button.id}>{button.label || 'Button'}</button>
-          : <span className="builder-preview-action" key={button.id}>{button.label} · {button.url}</span>)}
+        {draft.directMessage.buttons.map(button => <span className="builder-preview-action" key={button.id}>{button.label} · {button.url}</span>)}
         {!!draft.directMessage.quickReplies.length && <div className="builder-preview-quick">{draft.directMessage.quickReplies.map(reply => isStory
           ? <button type="button" aria-pressed={chosenReply === reply} key={reply} onClick={() => setChosenReply(reply)}>{reply}</button>
           : <span key={reply}>{reply}</span>)}</div>}
@@ -185,7 +184,7 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
   type?: AutomationType
   api: SalesApi
   onBack: () => void
-  publication?: SavedCommentAutomation
+  publication?: SavedMediaAutomation
   onPublished?: (name: string) => void
 }) {
   const isStory = type === 'STORY_REPLY'
@@ -208,7 +207,6 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
   const published = useRef(false)
   const [publishIssues, setPublishIssues] = useState<string[]>([])
   const [publishError, setPublishError] = useState('')
-  const stepsMenu = useRef<HTMLDetailsElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
   const connected = connection?.state === 'ACTIVE' && !connection.requiresReauthorization
@@ -317,18 +315,18 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
       scopes: connection?.grantedScopes ?? [],
       storyAvailable: Boolean(selectedStory && (!selectedStory.expiresAt || Date.parse(selectedStory.expiresAt) > Date.now())),
     })
-    if (!isStory && keywordInput.trim() && draft.keywordMode === 'keywords') issues.push('Add the typed keyword or clear the input.')
+    if (isStory && quickReplyInput.trim()) issues.push('Add the typed quick reply or clear the input.')
+    if (keywordInput.trim() && draft.keywordMode === 'keywords') issues.push('Add the typed keyword or clear the input.')
     setPublishError('')
     setPublishIssues(issues)
     if (issues.length) { setOpenCards(new Set(['media', 'trigger', 'reply', 'message'])); return }
-    if (isStory) { save(); setPublishError('Story Reply delivery is unavailable in this integration. You can save and test the draft on this device.'); return }
     setPublishing(true)
     save()
     try {
-      const result = await api.post<SavedCommentAutomation>('comment-automations/publish', {
+      const result = await api.post<SavedMediaAutomation>(isStory ? 'story-automations/publish' : 'comment-automations/publish', {
         ...draft, id: draft.publicationId, version: draft.version ?? 0, accountId: activeAccountId,
       })
-      if (result.id !== draft.publicationId || !result.publishedAt) throw new Error('Could not confirm publication.')
+      if (result.id !== draft.publicationId || result.type !== draft.type || !result.publishedAt) throw new Error('Could not confirm publication.')
       published.current = true
       try { clearPublishedDraft(workspace.id, draft) } catch { /* The server has already confirmed publication. */ }
       if (onPublished) onPublished(result.name)
@@ -338,10 +336,6 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
     } finally { setPublishing(false) }
   }
   const issueText = publishIssues.join(' ')
-  const addStep = () => {
-    update(current => ({ ...current, steps: [...current.steps, { id: crypto.randomUUID(), text: '' }] }))
-    if (stepsMenu.current) stepsMenu.current.open = false
-  }
 
   return <div className={`automation-builder${isStory ? ' is-story-builder' : ''}`} inert={publishing} aria-busy={publishing}>
     <header className="builder-header">
@@ -430,11 +424,12 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
           </header>
           {draft.directMessage.enabled && <BuilderCard icon={<Send />} title="Message" summary="Plain text" open={openCards.has('message')} onToggle={() => toggleCard('message')} invalid={publishIssues.some(issue => issue.includes('direct message'))}>
             <label className="builder-message-editor">Message<textarea rows={5} maxLength={1000} value={draft.directMessage.text} onChange={event => update(current => ({ ...current, directMessage: { ...current.directMessage, text: event.target.value } }))} /><small>{draft.directMessage.text.length} / 1,000 · Personalization variables are not supported by the current integration.</small></label>
-            <div className="builder-message-actions"><button type="button" onClick={() => update(current => ({ ...current, directMessage: { ...current.directMessage, buttons: [...current.directMessage.buttons, { id: crypto.randomUUID(), label: 'View details', url: '' }] } }))}><Link2 />{isStory ? 'Add button' : 'Add website link'}</button></div>
+            <div className="builder-message-actions"><button type="button" onClick={() => update(current => ({ ...current, directMessage: { ...current.directMessage, buttons: [...current.directMessage.buttons, { id: crypto.randomUUID(), label: 'View details', url: '' }] } }))}><Link2 />Add website link</button></div>
             {draft.directMessage.buttons.map(button => <div className="builder-button-editor" key={button.id}><input aria-label="Button label" value={button.label} maxLength={20} onChange={event => update(current => ({ ...current, directMessage: { ...current.directMessage, buttons: current.directMessage.buttons.map(item => item.id === button.id ? { ...item, label: event.target.value } : item) } }))} /><input aria-label="Button URL" type="url" placeholder="https://" value={button.url} onChange={event => update(current => ({ ...current, directMessage: { ...current.directMessage, buttons: current.directMessage.buttons.map(item => item.id === button.id ? { ...item, url: event.target.value } : item) } }))} /><button type="button" aria-label="Remove button" onClick={() => update(current => ({ ...current, directMessage: { ...current.directMessage, buttons: current.directMessage.buttons.filter(item => item.id !== button.id) } }))}><Trash2 /></button></div>)}
             {isStory && <div className="builder-message-actions">
               <button type="button" aria-expanded={addingQuickReply} onClick={() => setAddingQuickReply(open => !open)}><Plus />Add quick reply</button>
             </div>}
+            {isStory && (addingQuickReply || !!draft.directMessage.quickReplies.length) && <p className="builder-support-note">Customers see the choices as text. When they type a choice, they receive its follow-up.</p>}
             {isStory && addingQuickReply && <div className="builder-quick-editor">
               <input ref={quickReplyField} aria-label="Quick reply label" value={quickReplyInput} maxLength={20} placeholder="Quick reply label"
                 onChange={event => setQuickReplyInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addQuickReply() } }} />
@@ -452,7 +447,7 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
               </span>)}
             </div>}
             {isStory && draft.directMessage.quickReplies.map(reply => <label className="builder-quick-action" key={reply}>
-              Follow-up for “{reply}” (optional, preview only)
+              Follow-up for “{reply}”
               <textarea rows={2} maxLength={1000} value={draft.directMessage.quickReplyActions?.[`reply:${reply}`] ?? ''}
                 onChange={event => update(current => ({ ...current, directMessage: {
                   ...current.directMessage,
@@ -461,10 +456,6 @@ export function AutomationEditor({ workspace, connection, connectionLoading = fa
             </label>)}
           </BuilderCard>}
           {draft.steps.map((step, index) => <section className="builder-step-card" key={step.id}><span>{index + 2}</span><label>Follow-up message<textarea rows={3} value={step.text} onChange={event => update(current => ({ ...current, steps: current.steps.map(item => item.id === step.id ? { ...item, text: event.target.value } : item) }))} /></label><div><button type="button" aria-label="Move step up" disabled={index === 0} onClick={() => update(current => { const steps = [...current.steps]; [steps[index - 1], steps[index]] = [steps[index], steps[index - 1]]; return { ...current, steps } })}><ArrowUp /></button><button type="button" aria-label="Move step down" disabled={index === draft.steps.length - 1} onClick={() => update(current => { const steps = [...current.steps]; [steps[index], steps[index + 1]] = [steps[index + 1], steps[index]]; return { ...current, steps } })}><ArrowDown /></button><button type="button" aria-label="Remove step" onClick={() => update(current => ({ ...current, steps: current.steps.filter(item => item.id !== step.id) }))}><Trash2 /></button></div></section>)}
-          {isStory ? <details className="builder-step-menu" ref={stepsMenu}>
-            <summary className="builder-add-step"><Plus />Add step</summary>
-            <div><button type="button" onClick={addStep}>Add a draft message step</button><small>Preview only</small></div>
-          </details> : null}
         </section>
       </div>
       <InstagramPreview tab={previewTab} setTab={setPreviewTab} draft={draft} media={selectedMedia} story={selectedStory}

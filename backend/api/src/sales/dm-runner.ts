@@ -14,18 +14,19 @@ type Options = Parameters<typeof deliverSalesReply>[0] & {
 }
 type ChatAccount = SendingAccount & {
   workspace_id: string; id: string; encrypted_access_token: string; initialization_vector: string; authentication_tag: string
-  encryption_key_version: number
+  encryption_key_version: number; has_stories: boolean
 }
 
 async function publishedAccounts(db: Options['db'], accounts: Options['accounts']) {
   if (!accounts.size) return []
   const { rows } = await db.query<ChatAccount>(`select c.workspace_id,c.id,c.state,c.external_account_id,c.expires_at,c.granted_scopes,
-      true as credentials,k.encrypted_access_token,k.initialization_vector,k.authentication_tag,k.encryption_key_version
+      true as credentials,k.encrypted_access_token,k.initialization_vector,k.authentication_tag,k.encryption_key_version,rules.has_stories
     from channel_connections c join instagram_connection_credentials k on k.connection_id=c.id
-    where c.provider='INSTAGRAM' and c.state='ACTIVE' and c.external_account_id=any($1::text[])
-      and exists (select 1 from automations a where (a.workspace_id,a.connection_id)=(c.workspace_id,c.id)
-        and a.status='PUBLISHED' and a.trigger_type='INCOMING_MESSAGE' and a.published_version>0
-        and a.published_config->>'accountId'=c.external_account_id)`, [[...accounts]])
+    join lateral (select bool_or(a.trigger_type='STORY_REPLY') as has_stories from automations a
+      where (a.workspace_id,a.connection_id)=(c.workspace_id,c.id)
+        and a.status='PUBLISHED' and a.trigger_type in ('INCOMING_MESSAGE','STORY_REPLY') and a.published_version>0
+        and a.published_config->>'accountId'=c.external_account_id) rules on rules.has_stories is not null
+    where c.provider='INSTAGRAM' and c.state='ACTIVE' and c.external_account_id=any($1::text[])`, [[...accounts]])
   return rows.filter(row => canSend(row, row.external_account_id, accounts) && row.encryption_key_version === 1)
 }
 
@@ -69,7 +70,11 @@ export async function recoverRecentDms({ db, meta, accounts, encryptionKey, poll
       if (signal?.aborted) break
       const token = accountToken(row, encryptionKey)
       const messages = await meta.recentDirectMessages(account, token, onUsage, report)
-      if (!signal?.aborted) matches += await recovery.store(row.id, messages, item => item.message.mid,
+      // Graph's text-only snapshot lacks story context. Give signed webhooks
+      // two polling intervals to claim the receipt before generic DM recovery.
+      const cutoff = Date.now() - 2 * dmIntervalMs
+      const eligible = row.has_stories ? messages.filter(item => item.timestamp <= cutoff) : messages
+      if (!signal?.aborted) matches += await recovery.store(row.id, eligible, item => item.message.mid,
         fresh => storeGraphMessages(db, encryptionKey, account, row.id, fresh, recovery.wake))
     } catch (error) {
       failure = recovery.failed(account, error)

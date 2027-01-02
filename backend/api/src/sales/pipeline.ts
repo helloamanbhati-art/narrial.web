@@ -1,4 +1,4 @@
-import type { CatalogProduct, SalesDecision } from '@narrial/contracts'
+import type { CatalogProduct, SalesDecision, StoryAutomation } from '@narrial/contracts'
 import type { createMetaClient, SalesSendResult } from '../meta/meta-client.js'
 import { decryptAccessToken } from '../meta/token-encryption.js'
 import { fresh, freshnessMs, knowledge } from './catalog.js'
@@ -6,13 +6,14 @@ import { hasNewerMessage, transaction, uuid, type Database, type Db } from './db
 import { generateDecision, type SalesModel } from './model.js'
 import { salesPromptVersion } from './instructions.js'
 import { salesUrls, trackReplyLinks } from './tracked-links.js'
+import { storySteps } from '../automations/media-automations.js'
 import { checkCommentSend, queueCommentAction } from '../automations/comment-execution.js'
 import { parseChatAutomationConfig, salesScopes } from '../automations/chat-automations.js'
 
 type MetaDelivery = Pick<ReturnType<typeof createMetaClient>, 'getSalesComment' | 'sendSalesMessage'>
 type Inquiry = { id: string; workspace_id: string; conversation_id: string; receipt_id: string; kind: 'COMMENT' | 'DM';
   provider_id: string; media_id: string | null; body: string; occurred_at: Date; state: string
-  decision: (SalesDecision & { automation_id?: string; automation_version?: number }) | null }
+  decision: (SalesDecision & { automation_id?: string; automation_version?: number; story_prompt?: boolean }) | null }
 type Conversation = { id: string; account_id: string; connection_id: string; product_id: string | null; variant: SalesDecision['variant'];
   paused: boolean; state: string; last_inbound_at: Date }
 const hour = 3_600_000
@@ -179,15 +180,20 @@ async function checkPublishedChatReply(client: Db, event: Inquiry, claim: Claim,
   if (event.kind !== 'DM' || !decision?.automation_id || !uuid.test(decision.automation_id)
     || !Number.isInteger(decision.automation_version)) return 'CHAT_AUTOMATION_INACTIVE'
 
-  const { rows: [automation] } = await client.query<{ published_config: unknown }>(
-    `select published_config from automations
+  const { rows: [automation] } = await client.query<{ trigger_type: string; published_config: unknown }>(
+    `select trigger_type,published_config from automations
      where workspace_id=$1 and id=$2 and connection_id=$3 and published_version=$4 and status='PUBLISHED' for share`,
     [event.workspace_id, decision.automation_id, conversation.connection_id, decision.automation_version])
   if (!automation) return 'CHAT_AUTOMATION_INACTIVE'
 
+  if (claim.final_text !== decision.reply_text || !validEditedReply(claim.final_text, decision.reply_text)) return 'CHAT_REPLY_INVALID'
+  if (automation.trigger_type === 'STORY_REPLY') {
+    const story = automation.published_config as StoryAutomation
+    if (story.accountId !== conversation.account_id) return 'CHAT_AUTOMATION_INACTIVE'
+    return storySteps(story).some(step => step.text === claim.final_text) ? null : 'CHAT_REPLY_INVALID'
+  }
   const config = parseChatAutomationConfig(automation.published_config)
   if (config.accountId !== conversation.account_id) return 'CHAT_AUTOMATION_INACTIVE'
-  if (claim.final_text !== decision.reply_text || !validEditedReply(claim.final_text, decision.reply_text)) return 'CHAT_REPLY_INVALID'
 
   const urls = [...claim.final_text.matchAll(salesUrls)].map(([url]) => url)
   const approvedDestinations = config.steps.flatMap(step => step.choices
@@ -279,6 +285,13 @@ export async function deliverSalesReply(options: { db: Database; meta: MetaDeliv
     if (status === 'SENT' && nextPublicReply) {
       await queueCommentAction(client, event.workspace_id, event.id, 'PUBLIC_REPLY', nextPublicReply)
       return
+    }
+    if (chatReply && event.decision?.story_prompt && status !== 'RETRYABLE_FAILURE') {
+      await client.query(`update automation_executions set status=$3,error_code=$4,updated_at=now(),
+        current_step_id='story',completed_at=case when $3='FAILED' then now() end
+        where workspace_id=$1 and current_step_id=$2 and automation_id=$5 and status='RUNNING'`,
+      [event.workspace_id, event.id, status === 'SENT' ? 'WAITING' : 'FAILED',
+        outcome.status === 'SENT' ? null : outcome.code, event.decision.automation_id])
     }
     if (commentReply && status !== 'RETRYABLE_FAILURE') {
       if (outcome.status !== 'SENT') console.warn(JSON.stringify({ event: 'instagram_comment_delivery', type: claim.type, status, code: outcome.code }))

@@ -9,7 +9,7 @@ import { StoryDraftRow } from './StoryDraftRow'
 import { ContactsScreen } from './ContactsScreen'
 import { readPublishPopup } from './publish-popup'
 import type { InstagramMedia } from './AutomationEditor'
-import type { InstagramMessage as Message, SavedCommentAutomation } from '../../backend/packages/contracts/src/sales'
+import type { InstagramMessage as Message, SavedMediaAutomation } from '../../backend/packages/contracts/src/sales'
 import type { AutomationOptionId } from './AutomationSelectionModal'
 import './sales.css'
 
@@ -38,8 +38,9 @@ function Read<T>({ result, children }: { result: { data?: T; error: string }; ch
 
 type Write = (path: string, body: unknown, refresh?: boolean, onSuccess?: (result: unknown) => void) => Promise<boolean>
 
-function EditComment({ id, ...props }: React.ComponentProps<typeof AutomationEditor> & { id: string }) {
-  const result = useSalesRead<SavedCommentAutomation>(props.api, `comment-automations/${encodeURIComponent(id)}`, 0)
+function EditMediaAutomation({ id, ...props }: React.ComponentProps<typeof AutomationEditor> & { id: string }) {
+  const resource = props.type === 'STORY_REPLY' ? 'story-automations' : 'comment-automations'
+  const result = useSalesRead<SavedMediaAutomation>(props.api, `${resource}/${encodeURIComponent(id)}`, 0)
   return <Read result={result}>{publication => <AutomationEditor {...props} publication={publication} />}</Read>
 }
 
@@ -84,11 +85,12 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
       onPublished={name => { showPublished(name); onPageChange('automations') }} onBack={() => onPageChange('automations')} /></Suspense>
   }
   if (page === 'automation-editor' || page === 'story-editor') {
+    const type = page === 'story-editor' ? 'STORY_REPLY' : 'COMMENT_TO_DM'
     const props = { workspace, connection, connectionLoading, api, onBack: () => onPageChange('automations'),
       onPublished: (name: string) => { showPublished(name); onPageChange('automations') } }
     return <Suspense fallback={loadingEditor}>
-      {page === 'automation-editor' && editId ? <EditComment key={editId} id={editId} {...props} />
-        : <AutomationEditor key={page} {...props} type={page === 'story-editor' ? 'STORY_REPLY' : 'COMMENT_TO_DM'} />}
+      {editId ? <EditMediaAutomation type={type} key={editId} id={editId} {...props} />
+        : <AutomationEditor key={page} {...props} type={type} />}
     </Suspense>
   }
 
@@ -97,7 +99,7 @@ export function SalesWorkspace({ page, workspace, editId, connection = null, con
       <StoryDraftRow workspaceId={workspace.id} api={api} accountId={connection.externalAccountId} onEdit={() => onPageChange('story-editor')} />}
     saving={busy} saveError={error} onRetry={() => reload(value => value + 1)} publishedName={publishedName}
     onDismissPublished={() => setPublishedName(null)} onPublished={showPublished}
-    onEdit={item => onPageChange(item.type === 'COMMENT_TO_DM' ? 'automation-editor' : 'chat-editor', item.id)}
+    onEdit={item => onPageChange(item.type === 'STORY_REPLY' ? 'story-editor' : item.type === 'COMMENT_TO_DM' ? 'automation-editor' : 'chat-editor', item.id)}
     onCreateAutomation={onCreateAutomation ?? (type => {
       if (type === 'comments') onPageChange('automation-editor')
       if (type === 'stories') onPageChange('story-editor')
@@ -160,7 +162,7 @@ function AutomationDashboard({ api, revision, write, owner, accountId, storyDraf
   const { data, error } = useSalesRead<PublishedAutomation[]>(api, 'automations?range=7d', revision, true)
   const media = useAutomationCovers(api, accountId, data)
   function automationPath(item: PublishedAutomation) {
-    const resource = item.type === 'COMMENT_TO_DM' ? 'comment-automations' : 'chat-automations'
+    const resource = item.type === 'STORY_REPLY' ? 'story-automations' : item.type === 'COMMENT_TO_DM' ? 'comment-automations' : 'chat-automations'
     return `${resource}/${encodeURIComponent(item.id)}`
   }
   async function toggleAutomation(item: PublishedAutomation) {

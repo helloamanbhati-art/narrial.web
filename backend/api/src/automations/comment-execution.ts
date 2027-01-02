@@ -1,6 +1,6 @@
 import { matchesComment, type CommentAutomation } from '@narrial/contracts'
 import type { Db } from '../sales/db.js'
-import { privateMessage } from './comment-automations.js'
+import { matchMediaAutomation, privateMessage } from './media-automations.js'
 
 type IncomingComment = {
   workspace: string; connection: string; account: string; conversation: string; inquiry: string; receipt: string
@@ -21,16 +21,7 @@ export async function queueCommentAction(db: Db, workspace: string, inquiry: str
 export async function executePublishedComment(db: Db, input: IncomingComment) {
   // The receipt, match, and first send are committed together. Never fall back
   // to a second rule (or the catalog auto-reply) for the same matched comment.
-  const { rows } = await db.query<{ id: string; published_version: number; published_config: CommentAutomation }>(
-    `select id,published_version,published_config from automations
-     where workspace_id=$1 and connection_id=$2 and status='PUBLISHED' and trigger_type='COMMENT_TO_DM'
-       and published_version>0 and date_trunc('second',greatest(published_at,updated_at))<=$3
-       and published_config->>'accountId'=$4
-       and (published_config->>'mediaSelectionMode'='any' or published_config->>'selectedMediaId'=$5)
-     order by (published_config->>'mediaSelectionMode'='specific') desc,
-       (published_config->>'keywordMode'='keywords') desc,(published_config->>'keywordMatch'='exact') desc,
-       published_at desc,id`, [input.workspace,input.connection,input.time,input.account,input.media])
-  const rule = rows.find(row => matchesComment(input.body, row.published_config))
+  const rule = await matchMediaAutomation(db, 'COMMENT_TO_DM', input)
   if (!rule) return false
   const config = rule.published_config
   const dm = config.directMessage.enabled
