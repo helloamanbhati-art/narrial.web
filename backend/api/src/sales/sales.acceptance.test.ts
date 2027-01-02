@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { PGlite } from '@electric-sql/pglite'
 import { expect, it, vi } from 'vitest'
-import type { CatalogProduct, SalesDecision } from '@narrial/contracts'
+import type { CatalogProduct, MessageActivity, SalesDecision } from '@narrial/contracts'
 import { createWorkspaceAuthorizer } from '../auth/workspace-auth.js'
 import { createMetaClient, type SalesSendInput } from '../meta/meta-client.js'
 import { parseMetaConfig } from '../meta/config.js'
@@ -394,6 +394,25 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
       clickRate: 100,
       range: '24h',
       queue: { pending: 0, processing: 0, failed: 0 },
+    })
+    const chartPath = 'summary?range=24h&activity=1&timeZone=Asia%2FKolkata'
+    const chart = await json<{ activity: MessageActivity[] }>(await api(chartPath))
+    expect(chart).toMatchObject({ directMessages: 1, linkOpens: 2 })
+    expect(chart.activity.reduce((sum, point) => sum + point.directMessages, 0)).toBe(1)
+    expect(chart.activity.reduce((sum, point) => sum + point.linkOpens, 0)).toBe(2)
+    expect(new Date(chart.activity[0].start).getUTCMinutes()).toBe(30)
+    expect(await json(await api(chartPath, undefined, other, 'other'))).toMatchObject({ activity: [] })
+    expect((await api('summary?activity=1&timeZone=Invalid')).status).toBe(422)
+    const daily = await json<{ activity: MessageActivity[] }>(await api('summary?range=7d&activity=1&timeZone=Asia%2FKolkata'))
+    expect(new Date(daily.activity[0].start).toISOString()).toContain('T18:30:00')
+    await pg.exec(`update sales_link_opens set opened_at = now() - interval '2 hours';
+      update sales_link_opens set opened_at = now() - interval '25 hours' where id = (select id from sales_link_opens limit 1)`)
+    expect(await json(await api(chartPath))).toMatchObject({
+      directMessages: 1, linkOpens: 1,
+      activity: [{ directMessages: 0, linkOpens: 1 }, { directMessages: 1, linkOpens: 0 }],
+    })
+    expect(await json(await api('summary?range=all&activity=1&include=automations'))).toMatchObject({
+      directMessages: 1, linkOpens: 2, automations: [],
     })
     await json(await api(`catalog/${row.id}`, { ...product, price: 1350, version: row.version }))
     const preview = await json<SalesDecision>(await api('preview', { text: 'Price?', mediaId: media }))

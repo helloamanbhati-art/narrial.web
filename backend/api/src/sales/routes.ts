@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http'
-import type { SalesDecision } from '@narrial/contracts'
+import type { MessageActivity, SalesDecision } from '@narrial/contracts'
 import type { WorkspaceCapability } from '@narrial/domain'
 import type { WorkspaceAuthorizer } from '../auth/workspace-auth.js'
 import type { IdentityResolver } from '../auth/clerk-identity.js'
@@ -17,6 +17,7 @@ import { decide } from './decision.js'
 import { generateDecision, type SalesModel } from './model.js'
 import { loadSalesInput, queueSalesReply, validEditedReply } from './pipeline.js'
 import { publishedAutomations } from '../automations/published-automations.js'
+import { activityColumns, activityTotals } from './message-activity.js'
 import { deleteAutomation } from '../automations/automation-actions.js'
 import { changeCommentStatus, getCommentAutomation, publishCommentAutomation } from '../automations/comment-automations.js'
 import type { Counts, CountsCache } from '../redis/counts.js'
@@ -255,6 +256,7 @@ export function createSalesRoutes(options: {
       if (path === 'summary') {
         await authorize('METRICS_READ')
         const { range, cutoff } = metricCutoff(url.searchParams.get('range'))
+        const chart = url.searchParams.get('activity') === '1'
         type Live = QueueTotals & { attention: number; missingKnowledge: number }
         const historical = `
           (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null
@@ -265,19 +267,13 @@ export function createSalesRoutes(options: {
             on (i.workspace_id,i.id)=(a.workspace_id,a.inquiry_id)
             where a.workspace_id=$1 and a.state='SENT' and i.kind='COMMENT'
             and ($2::timestamptz is null or a.sent_at >= $2)) as "commentReplies",
-          (select count(*)::int from reply_actions a join sales_inquiries i
-            on (i.workspace_id,i.id)=(a.workspace_id,a.inquiry_id)
-            where a.workspace_id=$1 and a.state='SENT' and i.kind='DM'
-            and ($2::timestamptz is null or a.sent_at >= $2)) as "directMessages",
+          ${chart ? activityColumns : activityTotals},
           (select count(*)::int from reply_actions a where a.workspace_id=$1 and a.state='SENT'
             and ($2::timestamptz is null or a.sent_at >= $2) and exists (
               select 1 from sales_tracked_links l where (l.workspace_id,l.action_id)=(a.workspace_id,a.id))) as "trackedMessages",
           (select count(distinct a.id)::int from sales_link_opens o join sales_tracked_links l on l.id=o.link_id
             join reply_actions a on (a.workspace_id,a.id)=(l.workspace_id,l.action_id)
             where l.workspace_id=$1 and a.state='SENT' and ($2::timestamptz is null or (o.opened_at >= $2 and a.sent_at >= $2))) as "clickedMessages",
-          (select count(*)::int from sales_link_opens o join sales_tracked_links l on l.id=o.link_id
-            join reply_actions a on (a.workspace_id,a.id)=(l.workspace_id,l.action_id)
-            where l.workspace_id=$1 and a.state='SENT' and ($2::timestamptz is null or o.opened_at >= $2)) as "linkOpens",
           (select coalesce(sum(case a.type when 'PRIVATE_REPLY' then 2 when 'DM_REPLY' then 3 else 0 end),0)::int from reply_actions a
             where a.workspace_id=$1 and a.state='SENT' and a.inquiry_id is not null and a.actor_clerk_user_id is null
             and ($2::timestamptz is null or a.sent_at >= $2)) as "timeSavedMinutes",
@@ -294,15 +290,31 @@ export function createSalesRoutes(options: {
             and ($2::timestamptz is null or occurred_at >= $2)) as "missingKnowledge",
           ${queueColumns}`
         const params = [workspace, cutoff]
-        // Preserve the single totals query when caching is disabled.
-        const totals = options.counts
-          ? Promise.all([
-              options.counts(workspace, range, async () => (await db.query<Counts>(`select ${historical}`, params)).rows[0]),
-              db.query<Live>(`select ${live}`, params),
-            ]).then(([counts, result]) => ({ ...counts, ...result.rows[0] }))
-          : db.query<Counts & Live>(`select ${historical}, ${live}`, params).then(result => result.rows[0])
+        // Chart totals and bars must come from the same snapshot. The shared
+        // counts cache only holds period totals, independent of time zone.
+        const loadTotals = async () => {
+          if (chart) {
+            const timeZone = url.searchParams.get('timeZone') || 'UTC'
+            try { new Intl.DateTimeFormat('en', { timeZone }) } catch {
+              problem(422, 'INVALID_TIME_ZONE', 'Select a valid time zone for the activity chart.')
+            }
+            type ChartRow = Omit<Counts, 'directMessages' | 'linkOpens'> & Live & { activity: MessageActivity[] }
+            const { rows: [row] } = await db.query<ChartRow>(`select ${historical}, ${live}`, [...params, timeZone, range === '24h'])
+            return {
+              ...row,
+              directMessages: row.activity.reduce((sum, point) => sum + point.directMessages, 0),
+              linkOpens: row.activity.reduce((sum, point) => sum + point.linkOpens, 0),
+            }
+          }
+          if (!options.counts) return (await db.query<Counts & Live>(`select ${historical}, ${live}`, params)).rows[0]
+          const [counts, result] = await Promise.all([
+            options.counts(workspace, range, async () => (await db.query<Counts>(`select ${historical}`, params)).rows[0]),
+            db.query<Live>(`select ${live}`, params),
+          ])
+          return { ...counts, ...result.rows[0] }
+        }
         const [summary, automations, status] = await Promise.all([
-          totals,
+          loadTotals(),
           url.searchParams.get('include') === 'automations' ? publishedAutomations(db, workspace, options.accounts, cutoff) : undefined,
           readiness(workspace),
         ])

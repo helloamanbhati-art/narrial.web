@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Bot, Clock3, Hash, Info, Link2, MapPinned, MessageCircle, MousePointerClick, Percent, UserPlus, UsersRound } from 'lucide-react'
 import { automationStatus, topAutomation, type DashboardSummary, type MetricRange } from './DashboardHome'
+import { MessageActivityChart } from './MessageActivityChart'
 
 const ranges: readonly [MetricRange, string][] = [['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']]
 
@@ -27,15 +28,6 @@ function MetricCard({ icon: Icon, label, value, note, tone }: {
     <strong>{value}</strong><p>{note}</p><i aria-hidden="true" /></article>
 }
 
-function AggregateChart({ summary }: { summary?: DashboardSummary }) {
-  return <svg className="stats-main-chart" viewBox="0 0 1120 330" role="img" aria-label="DMs and clicks over the selected period">
-    {[54, 114, 174, 234, 294].map(y => <line className="stats-grid" x1="38" x2="1100" y1={y} y2={y} key={y} />)}
-    <line className="stats-axis" x1="38" x2="1100" y1="294" y2="294" /><text x="20" y="299">0</text>
-    <text className="stats-chart-message" x="570" y="157" textAnchor="middle">{summary ? 'Hourly breakdown isn’t available yet' : 'Waiting for workspace data'}</text>
-    {summary && <text className="stats-chart-submessage" x="570" y="181" textAnchor="middle">Totals above are from persisted activity</text>}
-  </svg>
-}
-
 function Funnel({ summary }: { summary?: DashboardSummary }) {
   const steps = [['Replies sent', summary?.handled], ['Tracked messages', summary?.trackedMessages], ['Messages clicked', summary?.clickedMessages], ['New contacts', summary?.newContacts]] as const
   const max = Math.max(1, ...steps.map(([, value]) => value ?? 0))
@@ -58,11 +50,11 @@ function SupportingInsights({ summary }: { summary?: DashboardSummary }) {
       <article className="stats-section stats-audience"><div className="stats-section-title"><div><h2>Where your audience is</h2><p>Location details for people who interact</p></div></div>
         <EmptyBreakdown title="Location data isn’t available" detail="The connected data source does not provide country or city metrics." /><MapPinned className="stats-watermark" aria-hidden="true" /></article>
       <article className="stats-section"><div className="stats-section-title"><div><h2>Messages by hour</h2><p>When your audience is most active</p></div></div>
-        <EmptyBreakdown title="No hourly breakdown" detail="Only period totals are available from the current analytics API." /></article>
+        <EmptyBreakdown title="Incoming message times unavailable" detail="The chart above shows when you sent DMs and when people opened links." /></article>
     </section>
     <section className="stats-split stats-last-row">
       <article className="stats-section"><div className="stats-section-title"><div><h2>Where people message you</h2><p>Daily messages by hour</p></div></div>
-        <EmptyBreakdown title="No hourly message data" detail="This section will populate when the API provides timestamp buckets." /></article>
+        <EmptyBreakdown title="No incoming message history" detail="This report doesn’t include incoming messages by day and hour." /></article>
       <article className="stats-section"><div className="stats-section-title"><div><h2>Top keywords</h2><p>Words customers use most</p></div><Hash /></div>
         <EmptyBreakdown title="No keyword analysis" detail="Customer messages are not analyzed for keywords in this report." /></article>
     </section>
@@ -87,8 +79,7 @@ export function StatsScreen({ summary, range, loading, error, onRangeChange, onR
       {loading && !summary && <div className="stats-loading" role="status">Loading workspace stats…</div>}
       <section className="stats-overview" aria-label="Analytics overview">{metrics.map(([Icon, label, value, note, tone]) => <MetricCard icon={Icon} label={label} value={value} note={note} tone={tone} key={label} />)}</section>
 
-      <section className="stats-chart-card"><header><div><h2>DMs vs clicks</h2><p>Every message sent and every link opened, hour by hour</p></div><div className="stats-legend" aria-label="Chart series"><span><i />DMs</span><span><i className="is-clicks" />Clicks</span></div></header>
-        <div className="stats-summary"><span><small>DMs sent</small><strong>{number(summary?.directMessages)}</strong></span><span><small>Link opens</small><strong>{number(summary?.linkOpens)}</strong></span></div><AggregateChart summary={summary} /></section>
+      <MessageActivityChart summary={summary} error={error} />
 
       <section className="stats-split"><article className="stats-stat-card"><h2>Follows <Info /></h2><strong>—</strong><p>Follower changes are not provided by the connected data source.</p><EmptyBreakdown title="No follower data" detail="Narrial will not estimate or invent this metric." /></article>
         <article className="stats-stat-card"><h2>Click rate <Info /></h2><strong>{rate(summary?.clickRate)}</strong><p>{summary ? `${number(summary.clickedMessages)} of ${number(summary.trackedMessages)} tracked messages were clicked.` : 'Waiting for workspace data.'}</p>

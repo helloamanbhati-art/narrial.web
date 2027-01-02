@@ -1,3 +1,9 @@
+export type MessageActivity = {
+  start: string
+  directMessages: number
+  linkOpens: number
+}
+
 export type InstagramContact = {
   id: string
   conversationId: string | null

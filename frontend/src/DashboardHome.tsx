@@ -1,4 +1,4 @@
-import type { PublishedAutomation } from '../../backend/packages/contracts/src/sales'
+import type { MessageActivity, PublishedAutomation } from '../../backend/packages/contracts/src/sales'
 import type { ReactNode } from 'react'
 import { ArrowRight, ChevronRight, Clock3, Link2, Plus, Sparkles } from 'lucide-react'
 import type { Workspace } from './instagram-connection'
@@ -15,6 +15,7 @@ export function topAutomation(summary?: DashboardSummary) {
 export const automationStatus = { live: 'Live', paused: 'Paused', blocked: 'Needs attention' }
 
 export type DashboardSummary = {
+  activity?: MessageActivity[]
   automations: PublishedAutomation[]
   handled: number
   links: number
