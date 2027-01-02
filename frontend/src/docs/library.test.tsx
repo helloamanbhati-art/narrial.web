@@ -1,10 +1,23 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Article, TopicPage } from './Article'
+import HelpCenter from './HelpCenter'
 import { topics } from './guides'
 import { articles, docsPath, questions, resolvePage, searchGuides } from './library'
 
 describe('Narrial help center', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    ['/docs/', '?from=dashboard', null, true],
+    ['/docs/comments/keywords/', '', '1', true],
+    ['/docs/', '', null, false],
+  ] as const)('shows the close button on %s%s only for dashboard tabs', (pathname, search, saved, visible) => {
+    vi.stubGlobal('window', { location: { pathname, search } })
+    vi.stubGlobal('sessionStorage', { getItem: () => saved })
+    expect(renderToStaticMarkup(<HelpCenter />).includes('aria-label="Close documentation"')).toBe(visible)
+  })
+
   it('resolves the index and handles unknown or incomplete links', () => {
     for (const path of ['/docs', '/docs/']) {
       expect(resolvePage(path)).toMatchObject({ missing: false, topic: undefined, article: undefined })

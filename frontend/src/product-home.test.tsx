@@ -26,7 +26,7 @@ describe('Narrial product home', () => {
 
     expect(markup).toContain('aria-label="Narrial workspace"')
     expect(markup).toContain('aria-label="Workspace navigation"')
-    expect(markup).toContain('href="/docs/" target="_blank"')
+    expect(markup).toContain('href="/docs/?from=dashboard" target="_blank" rel="noopener"')
     expect(markup).toContain('Loading dashboard data')
     expect(markup).toContain('New automation')
     expect(markup).not.toContain('Connect Instagram')

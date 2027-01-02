@@ -166,7 +166,7 @@ function Sidebar({ collapsed, page, profile, connection, workspace, queue, check
   })}<button type="button" disabled title="Coming soon"><Gift /><span>Refer and earn</span></button></nav><div className="dash-sidebar-bottom">{workspace && <QueueState {...queue} />}<nav className="dash-nav dash-nav--utility" aria-label="Support and settings">{utilities.map(([Icon, label]) => label === 'Settings'
     ? <button className={page === 'settings' ? 'is-active' : ''} type="button" aria-current={page === 'settings' ? 'page' : undefined} onClick={() => onPageChange('settings')} key={label}><Icon /><span>{label}</span></button>
     : label === 'Documentation' || label === 'Help and support'
-      ? <a key={label} href={label === 'Documentation' ? '/docs/' : 'mailto:hello@narrial.com'} target={label === 'Documentation' ? '_blank' : undefined} rel="noopener"><Icon /><span>{label}</span></a>
+      ? <a key={label} href={label === 'Documentation' ? '/docs/?from=dashboard' : 'mailto:hello@narrial.com'} target={label === 'Documentation' ? '_blank' : undefined} rel="noopener"><Icon /><span>{label}</span></a>
       : <button type="button" disabled title="Coming soon" key={label}><Icon /><span>{label}</span></button>)}</nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div></aside>
 }
 

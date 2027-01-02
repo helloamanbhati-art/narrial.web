@@ -68,8 +68,24 @@ function readTheme() {
   try { return localStorage.getItem('narrial-docs-theme') !== 'light' } catch { return true }
 }
 
+function closeDocumentation() {
+  window.close()
+  // Browsers can refuse to close a tab opened manually.
+  if (!window.closed) window.location.replace('/')
+}
+
 export default function HelpCenter() {
   const { topic, article, missing } = resolvePage(window.location.pathname)
+  const fromDashboard = new URLSearchParams(window.location.search).get('from') === 'dashboard'
+  const [canClose] = useState(() => {
+    try { return fromDashboard || sessionStorage.getItem('narrial-dashboard-docs') === '1' }
+    catch { return fromDashboard }
+  })
+  useEffect(() => {
+    if (!fromDashboard) return
+    // Docs links reload the page. Keep the close control in this tab only.
+    try { sessionStorage.setItem('narrial-dashboard-docs', '1') } catch { /* Storage unavailable */ }
+  }, [fromDashboard])
   const [dark, setDark] = useState(readTheme)
   const search = useRef<HTMLDialogElement>(null)
   const drawer = useRef<HTMLDialogElement>(null)
@@ -112,6 +128,8 @@ export default function HelpCenter() {
             try { localStorage.setItem('narrial-docs-theme', dark ? 'light' : 'dark') } catch { /* Session only */ }
           }}>{dark ? <Sun /> : <Moon />}</button>
           <a className="open-app" href="/">Open Narrial <ArrowUpRight aria-hidden="true" /></a>
+          {canClose && <button type="button" className="icon-action close-docs" aria-label="Close documentation"
+            title="Close documentation" onClick={closeDocumentation}><X aria-hidden="true" /></button>}
         </div>
       </div>
     </header>
