@@ -64,7 +64,7 @@
     transform: translateX(-100%);
     pointer-events: none;
   }
-  .dash-sidebar .dash-nav button { min-height: 44px; font-size: 14px; }
+  .dash-sidebar .dash-nav button, .dash-sidebar .dash-nav a { min-height: 44px; font-size: 14px; }
   .dash-sidebar .dash-account { min-height: 48px; }
   .dash-topbar { gap: 8px; min-width: 0; }
   .dash-topbar > div { min-width: 0; }

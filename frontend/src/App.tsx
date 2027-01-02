@@ -92,6 +92,7 @@ export function Header() {
   return <motion.header className="site-header" initial={{ opacity: 0, y: -18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .55 }}>
     <Brand />
     <div className="header-actions">
+      <a className="sign-in" href="/docs/">Docs</a>
       <Show when="signed-out">
         <button className="sign-in" type="button" onClick={() => setShowLoginChoices(true)}>Log in</button>
         <SignUpButton mode="modal"><button className="sign-in" type="button">Sign up</button></SignUpButton>
@@ -110,6 +111,7 @@ export function Header() {
     <details className="mobile-menu">
       <summary className="menu-button" aria-label="Open navigation"><Menu /></summary>
       <nav className="mobile-menu-panel" aria-label="Mobile navigation">
+        <a href="/docs/">Documentation</a>
         <Show when="signed-out">
           <button className="mobile-auth-action" type="button" onClick={() => setShowLoginChoices(true)}>Log in</button>
         </Show>
@@ -828,7 +830,7 @@ function Footer() {
       <div className="footer-column"><strong>Product</strong><a href="#product">Unified inbox</a><a href="#features">Integrations</a><a href="#resources">AI conversations</a></div>
       <div className="footer-column"><strong>Use cases</strong><a href="#resources">Comment automation</a><a href="#resources">DM conversion</a><a href="#resources">WhatsApp leads</a></div>
       <div className="footer-column"><strong>Company</strong><a href="mailto:hello@narrial.com">Contact</a><a href="/?legal=privacy">Privacy</a><a href="/?legal=terms">Terms</a></div>
-      <div className="footer-column"><strong>Get started</strong><a href={requestDemoHref}>Request a demo</a></div>
+      <div className="footer-column"><strong>Get started</strong><a href="/docs/">Documentation</a><a href={requestDemoHref}>Request a demo</a></div>
       <div className="footer-social"><strong>Connect</strong><div><a href="https://instagram.com" aria-label="Narrial on Instagram"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></a><a href="https://www.whatsapp.com" aria-label="Narrial on WhatsApp"><img src="/whatsapp-logo.svg" alt="" /></a></div></div>
     </div>
     <motion.div className="footer-wordmark" aria-hidden="true" initial={{y:70,opacity:0}} whileInView={{y:0,opacity:1}} viewport={{once:false,amount:.2}} transition={{duration:.85,type:'spring',stiffness:65}}>Narrial</motion.div>

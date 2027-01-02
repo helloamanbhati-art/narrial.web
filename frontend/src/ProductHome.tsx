@@ -165,7 +165,9 @@ function Sidebar({ collapsed, page, profile, connection, workspace, queue, check
     return <button className={comingSoon ? 'is-coming-soon' : page === target ? 'is-active' : ''} type="button" aria-current={!comingSoon && page === target ? 'page' : undefined} disabled={comingSoon} title={comingSoon ? 'Coming soon' : undefined} onClick={comingSoon ? undefined : () => onPageChange(target)} key={label}><Icon /><span>{label}</span>{comingSoon && <b>Soon</b>}</button>
   })}<button type="button" disabled title="Coming soon"><Gift /><span>Refer and earn</span></button></nav><div className="dash-sidebar-bottom">{workspace && <QueueState {...queue} />}<nav className="dash-nav dash-nav--utility" aria-label="Support and settings">{utilities.map(([Icon, label]) => label === 'Settings'
     ? <button className={page === 'settings' ? 'is-active' : ''} type="button" aria-current={page === 'settings' ? 'page' : undefined} onClick={() => onPageChange('settings')} key={label}><Icon /><span>{label}</span></button>
-    : <button type="button" disabled title="Coming soon" key={label}><Icon /><span>{label}</span></button>)}</nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div></aside>
+    : label === 'Documentation' || label === 'Help and support'
+      ? <a key={label} href={label === 'Documentation' ? '/docs/' : 'mailto:hello@narrial.com'} target={label === 'Documentation' ? '_blank' : undefined} rel="noopener"><Icon /><span>{label}</span></a>
+      : <button type="button" disabled title="Coming soon" key={label}><Icon /><span>{label}</span></button>)}</nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div></aside>
 }
 
 const noToken = async () => null

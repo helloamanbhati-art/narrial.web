@@ -90,7 +90,7 @@
 .dash-nav button.is-active svg, .dash-nav a.is-active svg { color: var(--d-accent); }
 .dash-nav button b, .dash-nav a b { margin-left: auto; padding: 2px 6px; border-radius: 7px; background: #19263d; color: #c5d8ff; font-size: 9px; }
 .dash-nav--utility { margin: 5px 0 0; }
-.dash-nav--utility button { height: 31px; }
+.dash-nav--utility button, .dash-nav--utility a { height: 31px; }
 .dash-sidebar-bottom { margin-top: auto; }
 .dash-queue { margin: 8px 3px; padding: 11px 12px; border-color: var(--d-border); border-radius: 11px; background: var(--d-card); color: var(--d-text); }
 .dash-queue header { gap: 8px; font-size: 11px; }

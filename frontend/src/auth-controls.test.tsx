@@ -28,6 +28,8 @@ describe('authentication controls', () => {
 
     expect(markup.match(/>Log in<\/button>/g)).toHaveLength(2)
     expect(markup.match(/>Sign up<\/button>/g)).toHaveLength(2)
+    expect(markup).toContain('href="/docs/">Docs</a>')
+    expect(markup).toContain('href="/docs/">Documentation</a>')
   })
 
   it('offers Instagram, Facebook, and WhatsApp after login is selected', () => {
