@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3, BookOpen, Bot, Check, ChevronDown, ContactRound, Download, Gift, Home, Menu, Plus, Settings, Sparkles, Zap } from 'lucide-react'
 import { SupportContacts } from './SupportContacts'
+import { WhatsNewDialog } from './WhatsNewDialog'
 import { bootstrapWorkspace, disconnectInstagramConnection, getCurrentWorkspace, getInstagramConnection, startInstagramConnection, type InstagramConnection, type Workspace } from './instagram-connection'
 import { InstagramConnectionCard, type ConnectionState } from './InstagramConnectionCard'
 import { DashboardHome, type DashboardSummary, type MetricRange } from './DashboardHome'
@@ -160,17 +161,28 @@ function QueueState({ data: summary, error }: QueueResult) {
 
 function Sidebar({ collapsed, page, profile, connection, workspace, queue, checking, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; connection: InstagramConnection | null; workspace: Workspace | null; queue: QueueResult; checking: boolean; onPageChange: (page: WorkspacePage) => void }) {
   const links = [[Home, 'Home', 'home'], [Zap, 'Automations', 'automations'], [Bot, 'AI Agents', 'catalog'], [ContactRound, 'Contacts', 'inbox'], [BarChart3, 'Stats', 'stats']] as const
-  const utilities = [[Sparkles, "What's new"], [Settings, 'Settings'], [BookOpen, 'Documentation'], [Download, 'Install app']] as const
-  return <aside id="workspace-sidebar" className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'Narrial AI'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : checking ? 'Checking Instagram...' : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => {
+  const [showUpdates, setShowUpdates] = useState(false)
+  const openWebsite = () => {
+    onPageChange('home')
+    requestAnimationFrame(() => {
+      const card = document.querySelector('.dash-website')
+      card?.scrollIntoView({ block: 'center' })
+      card?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
+    })
+  }
+  return <><aside id="workspace-sidebar" className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'Narrial AI'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : checking ? 'Checking Instagram...' : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => {
     const comingSoon = label === 'AI Agents'
     return <button className={comingSoon ? 'is-coming-soon' : page === target ? 'is-active' : ''} type="button" aria-current={!comingSoon && page === target ? 'page' : undefined} disabled={comingSoon} title={comingSoon ? 'Coming soon' : undefined} onClick={comingSoon ? undefined : () => onPageChange(target)} key={label}><Icon /><span>{label}</span>{comingSoon && <b>Soon</b>}</button>
-  })}<button type="button" disabled title="Coming soon"><Gift /><span>Refer and earn</span></button></nav><div className="dash-sidebar-bottom">{workspace && <QueueState {...queue} />}<nav className="dash-nav dash-nav--utility" aria-label="Support and settings">{utilities.map(([Icon, label]) => label === 'Settings'
-    ? <button className={page === 'settings' ? 'is-active' : ''} type="button" aria-current={page === 'settings' ? 'page' : undefined} onClick={() => onPageChange('settings')} key={label}><Icon /><span>{label}</span></button>
-    : label === 'Documentation'
-      ? <a key={label} href="/docs/?from=dashboard" target="_blank" rel="noopener"><Icon /><span>{label}</span></a>
-      : <button type="button" disabled title="Coming soon" key={label}><Icon /><span>{label}</span></button>)}
+  })}<button type="button" disabled title="Coming soon"><Gift /><span>Refer and earn</span></button></nav><div className="dash-sidebar-bottom">{workspace && <QueueState {...queue} />}<nav className="dash-nav dash-nav--utility" aria-label="Support and settings">
+    <button type="button" aria-haspopup="dialog" onClick={() => setShowUpdates(true)}><Sparkles /><span>What's new</span></button>
+    <button className={page === 'settings' ? 'is-active' : ''} type="button" aria-current={page === 'settings' ? 'page' : undefined} onClick={() => onPageChange('settings')}><Settings /><span>Settings</span></button>
+    <a href="/docs/?from=dashboard" target="_blank" rel="noopener"><BookOpen /><span>Documentation</span></a>
+    <button type="button" disabled title="Coming soon"><Download /><span>Install app</span></button>
     {!collapsed && <SupportContacts />}
-  </nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div></aside>
+  </nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div>
+  </aside>
+    {showUpdates && <WhatsNewDialog onClose={() => setShowUpdates(false)} onConnect={workspace?.role === 'OWNER' ? openWebsite : undefined} />}
+  </>
 }
 
 const noToken = async () => null

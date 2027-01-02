@@ -3,8 +3,23 @@ import { describe, expect, it } from 'vitest'
 import { MobileNavigation, ProductHome, sidebarWheelStep, WorkspaceRail } from './ProductHome'
 import { InstagramConnectionCard } from './InstagramConnectionCard'
 import { InstagramProfileBuilder } from './InstagramProfileBuilder'
+import { WhatsNewDialog } from './WhatsNewDialog'
 
 describe('Narrial product home', () => {
+  it('offers Website Connect in What’s new and reserves the setup shortcut for owners', () => {
+    const home = renderToStaticMarkup(<ProductHome />)
+    expect(home).toMatch(/<button type="button" aria-haspopup="dialog"><svg.*?<\/svg><span>What&#x27;s new<\/span>/)
+    expect(home).not.toContain('id="whats-new-title"')
+
+    const viewer = renderToStaticMarkup(<WhatsNewDialog onClose={() => {}} />)
+    expect(viewer).toContain('Website Connect')
+    expect(viewer).toContain('Instagram DMs')
+    expect(viewer).toContain('/docs/catalog/connect-website/?from=dashboard')
+    expect(viewer).not.toContain('value="connect"')
+    const owner = renderToStaticMarkup(<WhatsNewDialog onClose={() => {}} onConnect={() => {}} />)
+    expect(owner).toContain('value="connect">Connect website')
+  })
+
   it('shows Disconnect to the owner and restores Connect Instagram after removal', () => {
     const workspace = { id: 'workspace', name: 'Narrial', role: 'OWNER' } as const
     const connection = {
