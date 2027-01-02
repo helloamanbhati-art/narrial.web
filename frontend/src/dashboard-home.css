@@ -92,6 +92,30 @@
 .dash-nav--utility { margin: 5px 0 0; }
 .dash-nav--utility button, .dash-nav--utility a { height: 31px; }
 .dash-sidebar-bottom { margin-top: auto; }
+.dash-support { position: relative; }
+.dash-support > button[aria-expanded="true"] { background: var(--d-control); color: var(--d-text); }
+.dash-support-panel {
+  position: absolute;
+  inset: auto 0 calc(100% + 4px);
+  padding: 6px;
+  border: 1px solid var(--d-border);
+  border-radius: 14px;
+  background: var(--d-card);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 30%);
+}
+.dash-support-panel > div { display: flex; flex-wrap: wrap; }
+.dash-support-panel a, .dash-support-panel button {
+  height: 40px;
+  color: var(--d-text);
+  font-size: 14px;
+}
+.dash-support-panel a { flex: 1; gap: 9px; padding-inline: 8px; }
+.dash-support-panel button { width: 40px; justify-content: center; padding: 0; }
+.dash-support-panel a svg, .dash-support-panel button svg { width: 18px; height: 18px; }
+.dash-support-panel button svg { color: inherit; }
+.dash-support-panel button .lucide-check { color: var(--d-accent); }
+.dash-support-fallback { width: 100%; padding: 4px 8px; overflow-wrap: anywhere; }
+.dash-support-fallback span { user-select: all; }
 .dash-queue { margin: 8px 3px; padding: 11px 12px; border-color: var(--d-border); border-radius: 11px; background: var(--d-card); color: var(--d-text); }
 .dash-queue header { gap: 8px; font-size: 11px; }
 .dash-queue header i { width: 6px; height: 6px; }

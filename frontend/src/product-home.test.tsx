@@ -38,6 +38,17 @@ describe('Narrial product home', () => {
     expect(markup).toContain('aria-pressed="true">7 days')
   })
 
+  it('offers the support contacts and copy controls in a collapsed sidebar disclosure', () => {
+    const markup = renderToStaticMarkup(<ProductHome />)
+    expect(markup).toContain('aria-expanded="false" aria-controls="support-contacts"')
+    expect(markup).toContain('id="support-contacts" hidden=""')
+    expect(markup).toContain('href="https://www.instagram.com/narrialai/"')
+    expect(markup).toContain('href="mailto:helloamanbhati@gmail.com"')
+    expect(markup).toContain('aria-label="Copy email address"')
+    expect(markup).toContain('href="https://wa.me/919358587006"')
+    expect(markup).toContain('aria-label="Copy WhatsApp number"')
+  })
+
   it('labels icon-only controls and loading state for assistive technology', () => {
     const markup = renderToStaticMarkup(<ProductHome />)
 

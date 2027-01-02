@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, BookOpen, Bot, Check, ChevronDown, CircleHelp, ContactRound, Download, Gift, Home, Menu, Plus, Settings, Sparkles, Zap } from 'lucide-react'
+import { BarChart3, BookOpen, Bot, Check, ChevronDown, ContactRound, Download, Gift, Home, Menu, Plus, Settings, Sparkles, Zap } from 'lucide-react'
+import { SupportContacts } from './SupportContacts'
 import { bootstrapWorkspace, disconnectInstagramConnection, getCurrentWorkspace, getInstagramConnection, startInstagramConnection, type InstagramConnection, type Workspace } from './instagram-connection'
 import { InstagramConnectionCard, type ConnectionState } from './InstagramConnectionCard'
 import { DashboardHome, type DashboardSummary, type MetricRange } from './DashboardHome'
@@ -159,15 +160,17 @@ function QueueState({ data: summary, error }: QueueResult) {
 
 function Sidebar({ collapsed, page, profile, connection, workspace, queue, checking, onPageChange }: { collapsed: boolean; page: WorkspacePage; profile?: ReactNode; connection: InstagramConnection | null; workspace: Workspace | null; queue: QueueResult; checking: boolean; onPageChange: (page: WorkspacePage) => void }) {
   const links = [[Home, 'Home', 'home'], [Zap, 'Automations', 'automations'], [Bot, 'AI Agents', 'catalog'], [ContactRound, 'Contacts', 'inbox'], [BarChart3, 'Stats', 'stats']] as const
-  const utilities = [[Sparkles, "What's new"], [Settings, 'Settings'], [BookOpen, 'Documentation'], [Download, 'Install app'], [CircleHelp, 'Help and support']] as const
+  const utilities = [[Sparkles, "What's new"], [Settings, 'Settings'], [BookOpen, 'Documentation'], [Download, 'Install app']] as const
   return <aside id="workspace-sidebar" className={`dash-sidebar${collapsed ? ' is-collapsed' : ''}`}><button className="dash-account" type="button"><span><strong>{workspace?.name ?? 'Narrial AI'}</strong><small>{connection ? `@${connection.username ?? connection.externalAccountId}` : checking ? 'Checking Instagram...' : 'No account connected'}</small></span><ChevronDown /></button><nav className="dash-nav" aria-label="Workspace navigation">{links.map(([Icon, label, target]) => {
     const comingSoon = label === 'AI Agents'
     return <button className={comingSoon ? 'is-coming-soon' : page === target ? 'is-active' : ''} type="button" aria-current={!comingSoon && page === target ? 'page' : undefined} disabled={comingSoon} title={comingSoon ? 'Coming soon' : undefined} onClick={comingSoon ? undefined : () => onPageChange(target)} key={label}><Icon /><span>{label}</span>{comingSoon && <b>Soon</b>}</button>
   })}<button type="button" disabled title="Coming soon"><Gift /><span>Refer and earn</span></button></nav><div className="dash-sidebar-bottom">{workspace && <QueueState {...queue} />}<nav className="dash-nav dash-nav--utility" aria-label="Support and settings">{utilities.map(([Icon, label]) => label === 'Settings'
     ? <button className={page === 'settings' ? 'is-active' : ''} type="button" aria-current={page === 'settings' ? 'page' : undefined} onClick={() => onPageChange('settings')} key={label}><Icon /><span>{label}</span></button>
-    : label === 'Documentation' || label === 'Help and support'
-      ? <a key={label} href={label === 'Documentation' ? '/docs/?from=dashboard' : 'mailto:hello@narrial.com'} target={label === 'Documentation' ? '_blank' : undefined} rel="noopener"><Icon /><span>{label}</span></a>
-      : <button type="button" disabled title="Coming soon" key={label}><Icon /><span>{label}</span></button>)}</nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div></aside>
+    : label === 'Documentation'
+      ? <a key={label} href="/docs/?from=dashboard" target="_blank" rel="noopener"><Icon /><span>{label}</span></a>
+      : <button type="button" disabled title="Coming soon" key={label}><Icon /><span>{label}</span></button>)}
+    {!collapsed && <SupportContacts />}
+  </nav>{profile && <div className="dash-user" aria-label="Signed-in user account">{profile}</div>}</div></aside>
 }
 
 const noToken = async () => null
