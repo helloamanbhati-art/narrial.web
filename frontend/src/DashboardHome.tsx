@@ -45,24 +45,38 @@ function Metric({ label, value, tone }: { label: string; value: number; tone: st
 }
 
 function DashboardInsights({ summary }: { summary: DashboardSummary }) {
-  const { peakActivityHour: hour, handled, timeSavedMinutes, linkOpens, clickedMessages, trackedMessages } = summary
+  const { peakActivityHour: hour, handled, directMessages, timeSavedMinutes, linkOpens, clickedMessages, trackedMessages } = summary
   const postTime = hour == null ? '—' : `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`
+  const clickPercent = trackedMessages ? 100 * clickedMessages / trackedMessages : 0
 
   return <section className="dash-insights" aria-label="Dashboard insights">
-    <article>
-      <header><small>Est. time saved</small><span className="is-green"><Clock3 /></span></header>
+    <article className="insight-saved">
+      <header><small>Estimated time saved</small><span><Clock3 /></span></header>
       <strong>{timeSavedMinutes.toLocaleString()} <small>min</small></strong>
-      <p>{handled.toLocaleString()} <span>successful </span>{handled === 1 ? 'reply' : 'replies'}</p>
+      <div className="insight-track" aria-hidden="true">
+        {handled > directMessages && <i style={{ flexGrow: handled - directMessages }} />}
+        {directMessages > 0 && <i className="insight-dms" style={{ flexGrow: directMessages }} />}
+      </div>
+      <p>{handled.toLocaleString()} successful {handled === 1 ? 'reply' : 'replies'}
+        {directMessages > 0 && <span className="insight-dms">{directMessages.toLocaleString()} {directMessages === 1 ? 'DM' : 'DMs'}</span>}
+      </p>
     </article>
-    <article>
-      <header><small>Best time to post</small><span className="is-purple"><Sparkles /></span></header>
+    <article className="insight-post">
+      <header><small>Best time to post</small><span><Sparkles /></span></header>
       <strong>{postTime}</strong>
-      <p>{hour == null ? 'Not enough data' : <>Local time<span> · Peak comments and DMs</span></>}</p>
+      <div className="insight-hours" aria-hidden="true">
+        {Array.from({ length: 24 }, (_, index) => <i key={index} className={index === hour ? 'is-peak' : undefined} />)}
+      </div>
+      <p>{hour == null ? 'Not enough data' : <>Peak DMs &amp; comments <span>Local time</span></>}</p>
     </article>
-    <article>
-      <header><small>Tracked link opens</small><span className="is-blue"><Link2 /></span></header>
+    <article className="insight-links">
+      <header><small>Tracked link opens</small><span><Link2 /></span></header>
       <strong>{linkOpens.toLocaleString()}</strong>
-      <p>{trackedMessages ? <>{clickedMessages.toLocaleString()} of {trackedMessages.toLocaleString()} <span>{trackedMessages === 1 ? 'message' : 'messages'} </span>clicked</> : 'No tracked messages'}</p>
+      <div className="insight-track" aria-hidden="true"><i style={{ width: `${clickPercent}%` }} /></div>
+      <p>{trackedMessages ? <>
+        {clickedMessages.toLocaleString()} of {trackedMessages.toLocaleString()} {trackedMessages === 1 ? 'message' : 'messages'} clicked
+        <span>{clickPercent.toLocaleString(undefined, { maximumFractionDigits: 1 })}%</span>
+      </> : 'No tracked messages'}</p>
     </article>
   </section>
 }
