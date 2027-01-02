@@ -16,6 +16,7 @@ export const automationStatus = { live: 'Live', paused: 'Paused', blocked: 'Need
 
 export type DashboardSummary = {
   activity?: MessageActivity[]
+  peakActivityHour?: number | null
   automations: PublishedAutomation[]
   handled: number
   links: number
@@ -41,6 +42,29 @@ const ranges: readonly [MetricRange, string][] = [['24h', '24 hours'], ['7d', '7
 
 function Metric({ label, value, tone }: { label: string; value: number; tone: string }) {
   return <article className={`is-${tone}`}><small><i />{label}</small><strong>{value.toLocaleString()}</strong></article>
+}
+
+function DashboardInsights({ summary }: { summary: DashboardSummary }) {
+  const { peakActivityHour: hour, handled, timeSavedMinutes, linkOpens, clickedMessages, trackedMessages } = summary
+  const postTime = hour == null ? '—' : `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`
+
+  return <section className="dash-insights" aria-label="Dashboard insights">
+    <article>
+      <header><small>Est. time saved</small><span className="is-green"><Clock3 /></span></header>
+      <strong>{timeSavedMinutes.toLocaleString()} <small>min</small></strong>
+      <p>{handled.toLocaleString()} <span>successful </span>{handled === 1 ? 'reply' : 'replies'}</p>
+    </article>
+    <article>
+      <header><small>Best time to post</small><span className="is-purple"><Sparkles /></span></header>
+      <strong>{postTime}</strong>
+      <p>{hour == null ? 'Not enough data' : <>Local time<span> · Peak comments and DMs</span></>}</p>
+    </article>
+    <article>
+      <header><small>Tracked link opens</small><span className="is-blue"><Link2 /></span></header>
+      <strong>{linkOpens.toLocaleString()}</strong>
+      <p>{trackedMessages ? <>{clickedMessages.toLocaleString()} of {trackedMessages.toLocaleString()} <span>{trackedMessages === 1 ? 'message' : 'messages'} </span>clicked</> : 'No tracked messages'}</p>
+    </article>
+  </section>
 }
 
 export function DashboardHome({ workspace, api, summary, media, range, onRangeChange, onPageChange, onNewAutomation, setup, loading, error, onRetry }: {
@@ -76,11 +100,7 @@ export function DashboardHome({ workspace, api, summary, media, range, onRangeCh
       {setup}
       {workspace && <WebsiteConnectionCard key={workspace.id} api={api} owner={workspace.role === 'OWNER'} onCatalog={() => onPageChange('catalog')} />}
       {summary && <>
-        <section className="dash-insights" aria-label="Dashboard insights">
-          <article><header><small>Time saved this period · est.</small><span className="is-green"><Clock3 /></span></header><strong>{summary.timeSavedMinutes.toLocaleString()} <small>min</small></strong><div className="dash-empty-track" /><p>{summary.handled.toLocaleString()} successful {summary.handled === 1 ? 'reply' : 'replies'}</p></article>
-          <article><header><small>Best time to post</small><span className="is-purple"><Sparkles /></span></header><strong className="dash-empty-value">Not enough data</strong><div className="dash-post-chart" /><p>Available after more customer activity</p></article>
-          <article><header><small>Tracked link opens</small><span className="is-blue"><Link2 /></span></header><strong className={summary.linkOpens ? '' : 'dash-empty-value'}>{summary.linkOpens ? summary.linkOpens.toLocaleString() : 'No link clicks yet'}</strong><div className="dash-empty-track" /><p>{summary.clickedMessages.toLocaleString()} of {summary.trackedMessages.toLocaleString()} tracked messages clicked</p></article>
-        </section>
+        <DashboardInsights summary={summary} />
 
         <section className="dash-latest"><header className="dash-section-head"><div><h2>Latest automations</h2><span>{ranges.find(([value]) => value === range)?.[1]}</span></div><button type="button" onClick={() => onPageChange('automations')}>View all <ArrowRight /></button></header>
           {latest ? <button className="dash-automation-row" type="button" onClick={() => onPageChange('automations')}>

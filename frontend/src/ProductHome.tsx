@@ -227,9 +227,10 @@ export function ProductHome({ profile, account, initialPage = 'home', initialErr
   const [workspaceAttempt, setWorkspaceAttempt] = useState(0)
   const api = useMemo(() => workspace && salesApi(workspace, getToken), [workspace, getToken])
   const showMetrics = page === 'home' || page === 'stats'
-  const activity = page === 'stats' ? `&activity=1&timeZone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : ''
+  const activity = page === 'stats' ? '&activity=1' : ''
+  const timeZone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)
   const dashboard = useSalesRead<DashboardSummary & QueueSummary>(api,
-    showMetrics ? `summary?range=${range}&include=automations${activity}` : null, revision, true)
+    showMetrics ? `summary?range=${range}&include=automations${activity}&timeZone=${timeZone}` : null, revision, true)
   const latestMedia = useAutomationCovers(api, connection?.state === 'ACTIVE' && !connection.requiresReauthorization ? connection.externalAccountId : null, page === 'home' ? dashboard.data?.automations.slice(0, 1) : undefined)
   const queue = useSalesRead<QueueSummary>(api, showMetrics ? null : 'queue', 0, true)
   const [error, setError] = useState<string | null>(initialError)

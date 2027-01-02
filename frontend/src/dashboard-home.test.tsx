@@ -30,17 +30,30 @@ const summary: DashboardSummary = {
 }
 
 describe('data-backed dashboard home', () => {
-  it('renders persisted workspace metrics without inventing unavailable insights', () => {
-    const html = renderToStaticMarkup(<DashboardHome
+  function renderHome(data: DashboardSummary) {
+    return renderToStaticMarkup(<DashboardHome
       workspace={{ id: 'workspace', name: 'Narrial AI', role: 'OWNER' }}
-      summary={summary}
+      summary={data}
       range="7d"
       onRangeChange={() => {}}
       onPageChange={() => {}}
       onNewAutomation={() => {}}
       onRetry={() => {}}
     />)
+  }
 
+  it.each([[0, '12 AM'], [12, '12 PM'], [19, '7 PM']] as const)(
+    'shows local peak activity hour %i as %s', (peakActivityHour, expected) => {
+      const html = renderHome({ ...summary, peakActivityHour })
+      expect(html).toContain('Best time to post')
+      expect(html).toContain(`<strong>${expected}</strong>`)
+      expect(html).toContain('Local time')
+      expect(html).not.toContain('Not enough data')
+    },
+  )
+
+  it('renders persisted workspace metrics without inventing unavailable insights', () => {
+    const html = renderHome(summary)
     expect(html).toContain('1 automation is')
     expect(html).toContain('aria-label="Connect your website"')
     expect(html).toContain('aria-label="Website URL"')

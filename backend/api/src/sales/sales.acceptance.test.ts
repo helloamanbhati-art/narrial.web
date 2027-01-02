@@ -420,6 +420,12 @@ it('runs the real workspace HTTP → signed Meta event → durable worker → pr
       range: '24h',
       queue: { pending: 0, processing: 0, failed: 0 },
     })
+    const homePath = 'summary?range=24h&include=automations&timeZone=Asia%2FKolkata'
+    expect(await json(await api(homePath))).toMatchObject({
+      peakActivityHour: new Date(start + 1000 + 330 * 60_000).getUTCHours(),
+    })
+    expect(await json(await api(homePath, undefined, other, 'other'))).toMatchObject({ peakActivityHour: null })
+    expect((await api('summary?timeZone=Invalid')).status).toBe(422)
     const chartPath = 'summary?range=24h&activity=1&timeZone=Asia%2FKolkata'
     const chart = await json<{ activity: MessageActivity[] }>(await api(chartPath))
     expect(chart).toMatchObject({ directMessages: 1, linkOpens: 2 })

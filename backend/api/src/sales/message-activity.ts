@@ -13,6 +13,16 @@ export const activityTotals = `
   (select count(*)::int ${sends}) as "directMessages",
   (select count(*)::int ${opens}) as "linkOpens"`
 
+// Group inbound activity by the viewer's hour of day. Prefer the most
+// recently active hour when counts tie, and return null for an empty period.
+export const peakActivityHour = `(
+  select extract(hour from occurred_at at time zone $3::text)::int
+  from sales_inquiries
+  where workspace_id=$1 and kind in ('COMMENT', 'DM')
+    and ($2::timestamptz is null or occurred_at >= $2)
+  group by 1 order by count(*) desc, max(occurred_at) desc limit 1
+) as "peakActivityHour"`
+
 // Use elapsed hours (including both occurrences of a repeated DST hour)
 // and local calendar days. Only aggregated counts leave the database.
 export const activityColumns = `(
