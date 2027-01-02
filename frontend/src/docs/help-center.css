@@ -19,10 +19,11 @@ body:has(dialog[open]) { overflow: hidden; }
   font: 500 15px/1.5 Manrope, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+html:has(.help[data-theme="dark"]) { background: #000; color-scheme: dark; }
 .help[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #111214;
-  --subtle: #191a1e;
+  --paper: #000;
+  --subtle: #111214;
   --line: #303136;
   --text: #f7f7f7;
   --body: #d7d7de;
@@ -94,9 +95,11 @@ body:has(dialog[open]) { overflow: hidden; }
 .hero-drawing { position: absolute; bottom: 0; right: 1.5%; width: 40%; max-width: 444px; aspect-ratio: 410/250; z-index: -1; color: #ed8855; }
 .hero-drawing img { position: absolute; width: 72%; bottom: -9%; right: 1%; transform: rotate(5deg); }
 .hero-drawing svg { width: 100%; height: 100%; }
-.help[data-theme="dark"] .docs-hero { color: var(--text); background: linear-gradient(110deg,#29201f,#4b2b21); }
-.help[data-theme="dark"] .hero-search { border-color: #594337; }
-.help[data-theme="dark"] .docs-hero p { color: #e1cbc4; }
+.help[data-theme="dark"] .docs-hero { color: var(--text); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+.help[data-theme="dark"] .hero-search { background: var(--subtle); border-color: var(--line); }
+.help[data-theme="dark"] .hero-search:hover { border-color: var(--focus); }
+.help[data-theme="dark"] .docs-hero p { color: var(--body); }
+.help[data-theme="dark"] dialog { border: 1px solid var(--line); }
 .home-section { margin: 40px 0 0; }
 .home-section h2 { margin-bottom: 20px; }
 .topics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }

@@ -65,7 +65,7 @@ function HelpHome({ search }: { search: () => void }) {
 }
 
 function readTheme() {
-  try { return localStorage.getItem('narrial-docs-theme') === 'dark' } catch { return false }
+  try { return localStorage.getItem('narrial-docs-theme') !== 'light' } catch { return true }
 }
 
 export default function HelpCenter() {
@@ -73,6 +73,9 @@ export default function HelpCenter() {
   const [dark, setDark] = useState(readTheme)
   const search = useRef<HTMLDialogElement>(null)
   const drawer = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#000000' : '#ffffff')
+  }, [dark])
   const showSearch = () => {
     drawer.current?.close()
     search.current?.showModal()
